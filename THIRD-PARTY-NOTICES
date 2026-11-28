@@ -1,12 +1,11 @@
-SaveYourStorage includes FFmpeg binaries in bin/.
+SaveYourStorage uses FFmpeg and FFprobe as separate command-line processes.
 
-FFmpeg
--------
-FFmpeg is licensed under the GNU General Public License version 2 or later.
-The source code and license information are available at:
-https://ffmpeg.org/download.html
+The standard SaveYourStorage release does not contain these binaries. Users
+can use a local installation or download the Windows GPL build from
+BtbN/FFmpeg-Builds through the app.
+
+FFmpeg includes components released under the LGPL or GPL, depending on
+the build configuration. For the Windows GPL build, consult the license
+and source information shipped by the binary provider:
 https://github.com/BtbN/FFmpeg-Builds
-
-The FFmpeg binaries are separate command-line processes and are not linked
-into the SaveYourStorage application. The corresponding license and source
-information must be preserved when redistributing the binaries.
+https://ffmpeg.org/legal.html

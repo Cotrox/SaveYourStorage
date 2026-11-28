@@ -825,7 +825,7 @@ function renderQueueTable() {
   elements.queueTotalSize.textContent = formatBytes(totalBytes);
 
   elements.queueTableBody.innerHTML = "";
-  state.items.forEach((item, index) => {
+  state.items.forEach(item => {
     const tr = document.createElement("tr");
     tr.id = `row-${item.id}`;
 
@@ -845,13 +845,18 @@ function renderQueueTable() {
     }
 
     tr.innerHTML = `
-      <td><strong>${item.name}</strong></td>
+      <td><strong></strong></td>
       <td>${item.type === "video" ? "🎬 Video" : "🖼️ Foto"}</td>
-      <td>${item.resolution || item.extension}</td>
-      <td>${item.size_formatted}</td>
-      <td id="status-cell-${item.id}">${statusBadge}</td>
-      <td id="savings-cell-${item.id}">${savingsText}</td>
+      <td></td>
+      <td></td>
+      <td>${statusBadge}</td>
+      <td>${savingsText}</td>
     `;
+    tr.cells[0].firstElementChild.textContent = item.name;
+    tr.cells[2].textContent = item.resolution || item.extension;
+    tr.cells[3].textContent = item.size_formatted;
+    tr.cells[4].id = `status-cell-${item.id}`;
+    tr.cells[5].id = `savings-cell-${item.id}`;
     elements.queueTableBody.appendChild(tr);
   });
 }
@@ -1132,3 +1137,16 @@ function stopProcessingUI() {
   elements.btnCancelProcess.style.display = "none";
   elements.progressSpinner.style.display = "none";
 }
+
+async function loadStartupFile() {
+  try {
+    const response = await fetch("/api/startup-file");
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Impossibile aprire il file.");
+    if (data.items && !state.selectedPath) handleScannedData(data);
+  } catch (error) {
+    alert(error.message);
+  }
+}
+
+loadStartupFile();

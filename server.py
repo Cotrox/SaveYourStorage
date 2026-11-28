@@ -6,6 +6,7 @@ Provides native Windows dialogs, media streaming with Range requests,
 and batch processing management.
 """
 
+import argparse
 import os
 import sys
 import json
@@ -24,6 +25,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 from scanner import scan_target, format_size, VIDEO_EXTENSIONS, IMAGE_EXTENSIONS
 from engine import MediaEngine
+from windows_context import configure_context_menu
 
 # App Directory
 if getattr(sys, 'frozen', False):
@@ -476,21 +478,34 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
         self.send_response(status_code)
         self.send_header("Content-Type", "application/json; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
-        self.send_header("Access-Control-Allow-Origin", "*")
+        self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(body)
 
-    def do_OPTIONS(self):
-        self.send_response(200)
-        self.send_header("Access-Control-Allow-Origin", "*")
-        self.send_header("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
-        self.send_header("Access-Control-Allow-Headers", "Content-Type, Range")
-        self.end_headers()
+    def is_local_request(self):
+        host = f"127.0.0.1:{self.server.server_port}"
+        origin = self.headers.get("Origin")
+        return (
+            self.headers.get("Host") == host
+            and self.headers.get("Sec-Fetch-Site") in (None, "none", "same-origin")
+            and origin in (None, f"http://{host}")
+        )
 
     def do_GET(self):
+        if not self.is_local_request():
+            return self.send_error(403)
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
+
+        if path == "/api/startup-file":
+            target = getattr(self.server, "startup_file", None)
+            if target is None:
+                return self.send_json({})
+            try:
+                return self.send_json(scan_target(str(target), ffprobe_bin=engine.ffprobe_bin))
+            except (OSError, ValueError) as exc:
+                return self.send_json({"error": str(exc)}, status_code=400)
 
         if path == "/api/status":
             return self.send_json(manager.get_status())
@@ -545,7 +560,10 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
     def handle_media_preview(self, media_path_str: str):
         """Streams media files with HTTP 206 Partial Content (Range) support."""
         media_file = Path(media_path_str)
-        if not media_file.exists() or not media_file.is_file():
+        if (
+            media_file.suffix.lower() not in VIDEO_EXTENSIONS | IMAGE_EXTENSIONS
+            or not media_file.is_file()
+        ):
             self.send_error(404, "Media file non trovato")
             return
 
@@ -609,6 +627,8 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
                     self.wfile.write(chunk)
 
     def do_POST(self):
+        if not self.is_local_request():
+            return self.send_error(403)
         parsed = urllib.parse.urlparse(self.path)
         path = parsed.path
 
@@ -667,29 +687,6 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
             except Exception as exc:
                 return self.send_json({"error": f"Rimozione componenti fallita: {exc}"}, status_code=500)
 
-        elif path == "/api/upload-stream":
-            query = urllib.parse.parse_qs(parsed.query)
-            filename = query.get("name", ["dropped_media"])[0]
-            filename = os.path.basename(filename)
-            upload_dir = BASE_DIR / "_uploads"
-            upload_dir.mkdir(parents=True, exist_ok=True)
-            target_file = upload_dir / filename
-            
-            bytes_left = content_length
-            with open(target_file, "wb") as f:
-                while bytes_left > 0:
-                    chunk = self.rfile.read(min(65536, bytes_left))
-                    if not chunk:
-                        break
-                    f.write(chunk)
-                    bytes_left -= len(chunk)
-                    
-            try:
-                scanned = scan_target(str(target_file), ffprobe_bin=engine.ffprobe_bin, probe_meta=True)
-                return self.send_json({"success": True, "data": scanned})
-            except Exception as e:
-                return self.send_json({"error": str(e)}, status_code=400)
-
         elif path == "/api/scan":
             target_path = body.get("target_path", "")
             if not target_path:
@@ -734,34 +731,53 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
         else:
             self.send_error(404, "Not Found")
 
-def run_server(port=5678):
-    server_address = ('127.0.0.1', port)
-    httpd = ThreadingHTTPServer(server_address, SaveYourStorageHTTPHandler)
-    print(f"[SaveYourStorage] Server desktop attivo su http://127.0.0.1:{port}")
-    httpd.serve_forever()
+def open_desktop_window(port):
+    url = f"http://127.0.0.1:{port}"
+    for variable in ("ProgramFiles(x86)", "ProgramFiles"):
+        program_files = os.environ.get(variable)
+        if program_files:
+            edge = Path(program_files) / "Microsoft" / "Edge" / "Application" / "msedge.exe"
+            if edge.is_file():
+                subprocess.Popen([str(edge), f"--app={url}", "--window-size=1160,860"])
+                return
+    webbrowser.open(url)
+
+
+def run_server(port=5678, desktop=False, startup_file=None):
+    with ThreadingHTTPServer(("127.0.0.1", port), SaveYourStorageHTTPHandler) as httpd:
+        httpd.startup_file = startup_file
+        if desktop:
+            open_desktop_window(httpd.server_port)
+        print(f"[SaveYourStorage] Server locale su http://127.0.0.1:{httpd.server_port}")
+        httpd.serve_forever()
+
+
+def main():
+    parser = argparse.ArgumentParser(description="SaveYourStorage")
+    parser.add_argument("port", type=int, nargs="?", help="Porta del server locale")
+    parser.add_argument("--desktop", action="store_true", help="Apri la finestra dell'app")
+    actions = parser.add_mutually_exclusive_group()
+    actions.add_argument("--open", type=Path, dest="startup_file")
+    actions.add_argument("--install-context-menu", action="store_true")
+    actions.add_argument("--remove-context-menu", action="store_true")
+    args = parser.parse_args()
+
+    if args.install_context_menu or args.remove_context_menu:
+        if sys.platform != "win32":
+            parser.error("Il menu contestuale è disponibile su Windows.")
+        configure_context_menu(args.install_context_menu)
+        return
+
+    desktop = getattr(sys, "frozen", False) or args.desktop or args.startup_file is not None
+    startup_file = args.startup_file
+    if startup_file is not None:
+        startup_file = startup_file.resolve()
+        if not startup_file.is_file() or startup_file.suffix.lower() not in VIDEO_EXTENSIONS | IMAGE_EXTENSIONS:
+            parser.error("Seleziona un file video o immagine supportato.")
+
+    port = args.port if args.port is not None else (0 if desktop else 5678)
+    run_server(port, desktop, startup_file)
+
 
 if __name__ == "__main__":
-    port = 5678
-    if len(sys.argv) > 1:
-        try:
-            port = int(sys.argv[1])
-        except ValueError:
-            pass
-
-    # If executed as a compiled standalone .exe, open the desktop window automatically
-    if getattr(sys, 'frozen', False):
-        def launch_standalone_window():
-            time.sleep(1.0)
-            edge_paths = [
-                os.environ.get("ProgramFiles(x86)", "") + r"\Microsoft\Edge\Application\msedge.exe",
-                os.environ.get("ProgramFiles", "") + r"\Microsoft\Edge\Application\msedge.exe"
-            ]
-            edge_bin = next((p for p in edge_paths if os.path.exists(p)), None)
-            if edge_bin:
-                subprocess.Popen([edge_bin, f"--app=http://127.0.0.1:{port}", "--window-size=1160,860"])
-            else:
-                webbrowser.open(f"http://127.0.0.1:{port}")
-
-        threading.Thread(target=launch_standalone_window, daemon=True).start()
-
-    run_server(port)
+    main()

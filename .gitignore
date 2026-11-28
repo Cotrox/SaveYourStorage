@@ -11,9 +11,7 @@ dist/
 *.spec.bak
 
 # Local/downloaded artifacts
-bin/ffmpeg_download.zip
-bin/*.exe
-bin/*.dll
+/bin/
 *.log
 packaging/staging/
 packaging/output/
@@ -26,3 +24,24 @@ Thumbs.db
 
 # Local maintenance notes
 directives.md
+
+# Runtime media and generated output
+_uploads/
+SaveYourStorage_Output/
+*.msix
+*.appx
+
+# Local configuration, signing keys and tooling
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.pfx
+*.p12
+*.jks
+.ssh/
+.aws/
+.agents/
+.codex/
+certs/

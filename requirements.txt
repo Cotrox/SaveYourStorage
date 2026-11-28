@@ -1,4 +1,3 @@
-# Dipendenze opzionali (l'applicazione di base funziona con la sola libreria standard di Python e FFmpeg locale in bin/)
-pillow>=10.0.0
+# Dipendenze per produrre l'eseguibile Windows e rigenerare le icone.
 pyinstaller>=6.0.0
-
+pillow>=10.0.0

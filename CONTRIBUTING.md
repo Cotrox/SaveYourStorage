@@ -1,10 +1,44 @@
-# Contributing
+﻿# Contribuire a SaveYourStorage
 
-1. Installa Python 3.13 e FFmpeg locale, oppure usa `start.bat` per il download automatico di FFmpeg.
-2. Installa le dipendenze di sviluppo con `python -m pip install -r requirements.txt`.
-3. Avvia l'app con `start.bat`.
-4. Verifica le modifiche costruendo l'eseguibile con `build_exe.bat`.
+Installa Python 3.13 con Tcl/Tk e avvia il progetto con `.\start.bat`.
+Per verificare la build da PowerShell:
 
-Le modifiche devono mantenere intatti i file originali dell'utente e non devono
-introdurre dipendenze o dati di telemetria non documentati.
+```powershell
+python -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean packaging\SaveYourStorage.spec
+```
 
+Se Python e PyInstaller sono già disponibili nello stesso ambiente puoi
+usare `.\build_exe.bat`. Avvia `.\dist\SaveYourStorage\SaveYourStorage.exe`,
+apri un file multimediale di prova ed elabora una copia. Prova anche il menu
+contestuale con un percorso che contiene spazi e caratteri accentati.
+
+## Struttura
+
+| Percorso | Funzione |
+| --- | --- |
+| `server.py` | Avvio, API HTTP locali e selezione file |
+| `scanner.py` e `engine.py` | Metadati e orchestrazione di FFprobe e FFmpeg |
+| `windows_context.py` | Installazione e rimozione del comando di Esplora file |
+| `web/` e `assets/` | Interfaccia e risorse grafiche |
+| `scripts/` | Generazione delle icone e download manuale per sviluppo |
+| `packaging/` | Configurazione PyInstaller e pacchetto MSIX |
+| `.github/workflows/` | Build e distribuzione della versione portabile |
+
+## Distribuzione
+
+Un tag come `v1.0.0` genera una release con lo ZIP portabile. Un avvio
+manuale del workflow genera lo ZIP tra gli artefatti di GitHub Actions.
+FFmpeg e FFprobe vengono installati sul PC dell'utente dopo il suo consenso,
+oppure rilevati se già disponibili.
+
+Per costruire un MSIX in locale, installa Windows SDK e usa
+`.\packaging\build_msix.ps1 -Version 1.0.0` dopo la build PyInstaller. Se
+`makeappx.exe` non è nel PATH, passa il suo percorso con `-MakeAppx`.
+Per firmare usa `-Publisher` con il publisher appropriato e `-Certificate`
+con il percorso del certificato. Conserva certificati e chiavi fuori dal
+repository.
+
+Usa file di prova sintetici o redistribuibili e verifica che gli originali
+restino intatti dopo l'elaborazione.
