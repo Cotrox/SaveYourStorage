@@ -780,6 +780,7 @@ Object.entries(stepBtnMap).forEach(([btnId, [target, delta]]) => {
 
 // Keyboard Shortcuts (Space=Play/Pause, I=In-point, O=Out-point, ArrowLeft/Right=Seek)
 document.addEventListener("keydown", (e) => {
+  if (document.getElementById("optimizePanel").hidden || e.defaultPrevented) return;
   if (["INPUT", "TEXTAREA", "SELECT"].includes(document.activeElement.tagName)) return;
   if (!state.options.trim_enabled || elements.videoTrimmerSection.style.display === "none") return;
 

@@ -10,9 +10,12 @@ python -m venv .venv
 ```
 
 Se Python e PyInstaller sono già disponibili nello stesso ambiente puoi
-usare `.\build_exe.bat`. Avvia `.\dist\SaveYourStorage\SaveYourStorage.exe`,
-apri un file multimediale di prova ed elabora una copia. Prova anche il menu
-contestuale con un percorso che contiene spazi e caratteri accentati.
+usare `.\build_exe.bat`. La build produce
+`dist\SaveYourStorage-Standalone.exe` e la cartella portabile
+`dist\SaveYourStorage\`, usata anche per il pacchetto MSIX.
+Avvia un eseguibile, apri un file multimediale di prova ed elabora una copia.
+Prova la scansione duplicati e il menu contestuale con percorsi che contengono
+spazi e caratteri accentati.
 
 ## Struttura
 
@@ -20,6 +23,7 @@ contestuale con un percorso che contiene spazi e caratteri accentati.
 | --- | --- |
 | `server.py` | Avvio, API HTTP locali e selezione file |
 | `scanner.py` e `engine.py` | Metadati e orchestrazione di FFprobe e FFmpeg |
+| `duplicates.py` | Scansione dei duplicati e quarantena |
 | `windows_context.py` | Installazione e rimozione del comando di Esplora file |
 | `web/` e `assets/` | Interfaccia e risorse grafiche |
 | `scripts/` | Generazione delle icone e download manuale per sviluppo |
@@ -28,8 +32,9 @@ contestuale con un percorso che contiene spazi e caratteri accentati.
 
 ## Distribuzione
 
-Un tag come `v1.0.0` genera una release con lo ZIP portabile. Un avvio
-manuale del workflow genera lo ZIP tra gli artefatti di GitHub Actions.
+Un tag come `v1.0.0` genera una release con lo ZIP portabile e l'eseguibile
+standalone. Un avvio manuale del workflow genera entrambi tra gli artefatti
+di GitHub Actions.
 FFmpeg e FFprobe vengono installati sul PC dell'utente dopo il suo consenso,
 oppure rilevati se già disponibili.
 

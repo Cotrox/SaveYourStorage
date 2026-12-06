@@ -52,6 +52,349 @@ body.winui-theme {
   overflow-y: auto;
 }
 
+[hidden],
+.show-duplicates #componentAlert {
+  display: none !important;
+}
+
+.visually-hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.workspace-tabs {
+  display: flex;
+  gap: 6px;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.workspace-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 11px 16px;
+  border: 0;
+  border-bottom: 2px solid transparent;
+  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.workspace-tab svg {
+  width: 18px;
+  height: 18px;
+}
+
+.workspace-tab:hover,
+.workspace-tab[aria-selected="true"] {
+  background: var(--bg-card-subtle);
+  color: var(--text-main);
+}
+
+.workspace-tab[aria-selected="true"] {
+  border-bottom-color: var(--accent-color);
+}
+
+.workspace-tab:focus-visible,
+#duplicatesPanel :focus-visible {
+  outline: 2px solid var(--accent-color);
+  outline-offset: 2px;
+}
+
+.duplicate-intro h2,
+.duplicate-report h2,
+.duplicate-confirm h2 {
+  font-size: 1.2rem;
+  margin-bottom: 6px;
+}
+
+.duplicate-intro p,
+.duplicate-report p,
+.duplicate-confirm p {
+  color: var(--text-secondary);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.duplicate-actions,
+.duplicate-report-heading,
+.duplicate-pagination {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+
+.duplicate-report-heading {
+  justify-content: space-between;
+}
+
+.duplicate-report-heading input {
+  min-width: 13rem;
+}
+
+.duplicate-rules {
+  padding: 12px 0;
+  border-block: 1px solid var(--border-subtle);
+}
+
+.duplicate-rules label,
+.duplicate-pagination,
+#duplicateWarnings,
+.duplicate-outcome {
+  color: var(--text-secondary);
+  font-size: 0.85rem;
+}
+
+.duplicate-rules select.fluent-select {
+  width: auto;
+  max-width: 100%;
+}
+
+.duplicate-status,
+.duplicate-outcome {
+  padding: 12px;
+  background: var(--bg-card-subtle);
+  border-radius: var(--radius-md);
+}
+
+.duplicate-outcome > * + * {
+  margin-top: 8px;
+}
+
+.duplicate-intro ul {
+  padding: 6px 0 0 20px;
+  overflow-wrap: anywhere;
+}
+
+.duplicate-groups,
+.duplicate-file-column,
+.duplicate-file-list {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.duplicate-group {
+  border: 1px solid var(--border-subtle);
+  background: rgba(15, 15, 18, 0.32);
+  border-radius: var(--radius-md);
+}
+
+.duplicate-group-summary {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  list-style: none;
+  cursor: pointer;
+  padding: 12px 14px;
+}
+
+.duplicate-group-summary::-webkit-details-marker {
+  display: none;
+}
+
+.duplicate-group-summary::before {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid var(--text-secondary);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+}
+
+.duplicate-group[open] > summary::before {
+  transform: translateY(-2px) rotate(45deg);
+}
+
+.duplicate-group-summary strong,
+.duplicate-path,
+.duplicate-file-labels {
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+
+.duplicate-group-summary strong {
+  flex: 1;
+  min-width: min(12rem, 75%);
+  font-size: 0.93rem;
+}
+
+.duplicate-group-meta,
+.duplicate-file-labels {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.duplicate-group-meta {
+  color: var(--text-secondary);
+  font-size: 0.8rem;
+}
+
+.duplicate-group-count {
+  color: var(--accent-color);
+}
+
+.duplicate-group-content {
+  display: grid;
+  grid-template-columns: minmax(0, 0.8fr) minmax(0, 2fr);
+  align-items: start;
+  gap: 14px;
+  padding: 4px 14px 14px;
+}
+
+.duplicate-preview {
+  display: grid;
+  place-items: center;
+  min-height: 116px;
+  background: #101015;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+}
+
+.duplicate-preview img,
+.duplicate-preview video {
+  display: block;
+  width: 100%;
+  max-height: 230px;
+  object-fit: contain;
+}
+
+.duplicate-preview audio {
+  width: 100%;
+}
+
+.duplicate-preview pre {
+  width: 100%;
+  max-height: 230px;
+  overflow: auto;
+  padding: 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: 0.8rem Consolas, monospace;
+  user-select: text;
+}
+
+.duplicate-preview-hint {
+  color: var(--text-secondary);
+  padding: 12px;
+  font-size: 0.8rem;
+  text-align: center;
+}
+
+.duplicate-file {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 10px 12px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+}
+
+.duplicate-file.keep-copy {
+  border-color: var(--border-active);
+  background: rgba(96, 205, 255, 0.05);
+}
+
+.duplicate-file-info {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+  color: var(--text-secondary);
+  font-size: 0.78rem;
+}
+
+.duplicate-file-labels strong {
+  color: var(--text-main);
+  font-size: 0.87rem;
+}
+
+.duplicate-suggestion {
+  color: var(--accent-color);
+}
+
+.duplicate-file-controls,
+.duplicate-checkbox {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: 0.8rem;
+}
+
+.duplicate-checkbox input {
+  accent-color: var(--accent-primary);
+}
+
+.duplicate-pagination {
+  justify-content: center;
+}
+
+.duplicate-empty {
+  padding: 18px 4px;
+}
+
+#duplicatesPanel .btn:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.duplicate-confirm {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(490px, calc(100% - 32px));
+  padding: 24px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: #23232a;
+  color: var(--text-main);
+  box-shadow: var(--shadow-subtle);
+}
+
+.duplicate-confirm::backdrop {
+  background: rgba(0, 0, 0, 0.65);
+}
+
+.duplicate-confirm form {
+  display: grid;
+  gap: 12px;
+}
+
+.duplicate-confirm .duplicate-actions {
+  justify-content: flex-end;
+  margin-top: 4px;
+}
+
+@media (max-width: 630px) {
+  .fluent-header,
+  .header-badges {
+    flex-wrap: wrap;
+    gap: 10px;
+  }
+
+  .duplicate-group-content {
+    grid-template-columns: 1fr;
+  }
+
+  .duplicate-bottom-bar {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+
 /* Custom Scrollbars */
 ::-webkit-scrollbar {
   width: 8px;

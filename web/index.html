@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SaveYourStorage - Media Optimizer & Trimmer</title>
+  <title>SaveYourStorage</title>
   <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
   <link rel="icon" type="image/png" sizes="192x192" href="favicon-192.png">
   <link rel="shortcut icon" href="favicon.ico">
@@ -28,13 +28,10 @@
         </div>
         <div class="branding-text">
           <h1>SaveYourStorage</h1>
-          <span class="subtext">Ottimizzatore Media & Video Trimmer Desktop</span>
+          <span class="subtext">Ottimizzazione media e gestione duplicati</span>
         </div>
       </div>
       <div class="header-badges">
-        <span class="badge badge-outline">
-          🔒 File Originali Intatti
-        </span>
         <a href="https://www.paypal.com/paypalme/graficarulez" target="_blank" rel="noopener noreferrer"
           class="btn-paypal-header" id="btnPaypalHeader" title="Dona su PayPal">
           <span class="paypal-wallet">👛</span>
@@ -52,6 +49,25 @@
         </button>
       </div>
     </header>
+
+    <div class="workspace-tabs" role="tablist" aria-label="Funzioni">
+      <button type="button" class="workspace-tab" id="optimizeTab" role="tab"
+        aria-selected="true" aria-controls="optimizePanel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <path d="M4 7h16M4 12h16M4 17h16" />
+          <path d="M8 5v4m8 1v4m-6 1v4" stroke-width="3" />
+        </svg>
+        Ottimizza media
+      </button>
+      <button type="button" class="workspace-tab" id="duplicatesTab" role="tab" tabindex="-1"
+        aria-selected="false" aria-controls="duplicatesPanel">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
+          <rect x="7" y="7" width="13" height="13" rx="2" />
+          <path d="M16 4H6a2 2 0 0 0-2 2v10" />
+        </svg>
+        Duplicati
+      </button>
+    </div>
 
     <!-- Component Missing Banner Alert -->
     <div class="component-alert-banner" id="componentAlert" role="alert" style="display: none;">
@@ -257,7 +273,8 @@
     </div>
 
     <!-- Main Content Area -->
-    <main class="fluent-main">
+    <main>
+      <div class="fluent-main" id="optimizePanel" role="tabpanel" aria-labelledby="optimizeTab">
 
       <!-- Selection & Drop Zone -->
       <section class="section-card drop-zone-card" id="dropZone">
@@ -690,11 +707,83 @@
           </button>
         </div>
       </footer>
+      </div>
+
+      <div class="fluent-main" id="duplicatesPanel" hidden role="tabpanel" aria-labelledby="duplicatesTab">
+        <section class="section-card duplicate-intro">
+          <div>
+            <h2>Cerca file duplicati</h2>
+            <p>Confronta il contenuto dei file nella cartella e nelle sue sottocartelle, anche quando i nomi sono diversi.</p>
+          </div>
+          <div class="duplicate-actions">
+            <button type="button" class="btn btn-fluent-primary" id="duplicateBrowse">Scegli cartella</button>
+            <button type="button" class="btn btn-fluent-secondary" id="duplicateRescan" hidden>Ripeti scansione</button>
+          </div>
+          <p class="duplicate-path" id="duplicatePath" hidden></p>
+          <p id="duplicateStatus" class="duplicate-status" role="status" hidden></p>
+          <details id="duplicateWarnings" hidden>
+            <summary>Elementi ignorati durante la scansione</summary>
+            <ul id="duplicateWarningList"></ul>
+          </details>
+          <div id="duplicateOutcome" class="duplicate-outcome" hidden>
+            <p id="duplicateOutcomeText" role="status"></p>
+            <button type="button" class="btn btn-sm btn-fluent" id="duplicateOpenQuarantine" hidden>Apri quarantena</button>
+            <ul id="duplicateMoveErrors" hidden></ul>
+          </div>
+        </section>
+
+        <section class="section-card duplicate-report" id="duplicateReport" aria-labelledby="duplicateReportTitle" hidden>
+          <div class="duplicate-report-heading">
+            <div>
+              <h2 id="duplicateReportTitle">Report duplicati</h2>
+              <p id="duplicateReportSummary"></p>
+            </div>
+            <label>
+              <span class="visually-hidden">Cerca nei risultati</span>
+              <input type="search" class="fluent-input-num" id="duplicateSearch" placeholder="Filtra per nome o percorso">
+            </label>
+          </div>
+          <div class="duplicate-actions duplicate-rules">
+            <label for="duplicateRule">Mantieni una copia per gruppo</label>
+            <select id="duplicateRule" class="fluent-select">
+              <option value="suggested">Suggerita · più vicina alla cartella scelta</option>
+              <option value="oldest">Modificata meno di recente</option>
+              <option value="newest">Modificata più di recente</option>
+            </select>
+            <button type="button" class="btn btn-fluent" id="duplicateApplyRule">Applica a tutti i gruppi</button>
+            <button type="button" class="btn btn-subtle" id="duplicateClear">Mantieni tutte le copie</button>
+          </div>
+          <div id="duplicateGroups" class="duplicate-groups"></div>
+          <div id="duplicatePagination" class="duplicate-pagination" hidden>
+            <button type="button" class="btn btn-fluent" id="duplicatePrevious">Precedente</button>
+            <span id="duplicatePage"></span>
+            <button type="button" class="btn btn-fluent" id="duplicateNext">Successiva</button>
+          </div>
+        </section>
+
+        <footer class="fluent-bottom-bar duplicate-bottom-bar" id="duplicateBar" hidden>
+          <div id="duplicateSelection" class="bar-summary" role="status"></div>
+          <button type="button" class="btn btn-fluent-primary" id="duplicateReview" disabled>Sposta in quarantena</button>
+        </footer>
+
+        <dialog id="duplicateConfirm" class="duplicate-confirm" aria-labelledby="duplicateConfirmTitle">
+          <form method="dialog">
+            <h2 id="duplicateConfirmTitle">Spostare le copie selezionate?</h2>
+            <p id="duplicateConfirmText"></p>
+            <p>Per ripristinarle, riporta i file dalla quarantena ai percorsi originali. La cartella conserva la struttura delle sottocartelle.</p>
+            <div class="duplicate-actions">
+              <button type="submit" class="btn btn-fluent-secondary" value="cancel" autofocus>Annulla</button>
+              <button type="submit" class="btn btn-fluent-primary" value="move">Conferma spostamento</button>
+            </div>
+          </form>
+        </dialog>
+      </div>
 
     </main>
   </div>
 
   <script src="app.js"></script>
+  <script src="duplicates.js" type="module"></script>
 </body>
 
 </html>

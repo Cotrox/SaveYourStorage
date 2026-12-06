@@ -1,7 +1,7 @@
 ﻿<div align="center">
   <img src="assets/cotrox-avatar.png" alt="Avatar di Cotrox" width="112" height="112">
   <h1>SaveYourStorage</h1>
-  <p>Comprimi, converti e ritaglia video e immagini su Windows.</p>
+  <p>Ottimizza video e immagini e trova i file duplicati su Windows.</p>
 </div>
 
 SaveYourStorage analizza i file con **FFprobe** e li elabora con **FFmpeg** sul
@@ -24,6 +24,8 @@ e dialoga con un server in ascolto solo su `127.0.0.1`.
    nuova versione. I componenti scaricati dall'app sono salvati in
    `%LOCALAPPDATA%\SaveYourStorage\components`.
 
+Puoi anche scaricare e avviare direttamente `SaveYourStorage-Standalone.exe`.
+
 ### Avvio dal codice sorgente
 
 1. Installa **Python 3.13** con Tcl/Tk (per le finestre di selezione) e abilita
@@ -36,6 +38,8 @@ L'avvio dal sorgente usa la libreria standard di Python. Le dipendenze in
 `requirements.txt` servono per creare l'eseguibile e rigenerare le icone.
 
 ## Usare SaveYourStorage
+
+### Ottimizza media
 
 1. Seleziona un file o una cartella. La scansione delle cartelle comprende
    anche le sottocartelle.
@@ -51,6 +55,22 @@ L'avvio dal sorgente usa la libreria standard di Python. Le dipendenze in
 
 L'elaborazione e l'anteprima restano sul PC. L'app accede alla rete per
 scaricare i componenti su richiesta e quando apri i link di supporto.
+
+### Duplicati
+
+1. Nella scheda **Duplicati**, scegli una cartella. L'app cerca nelle
+   sottocartelle e raggruppa i file con lo stesso contenuto tramite SHA-256,
+   anche quando hanno nomi diversi. La scansione funziona senza FFmpeg.
+2. Espandi un gruppo per confrontare nomi, percorsi e date di modifica. Il
+   report mostra anteprime per i formati immagine, video e audio riproducibili
+   nel browser e per i file di testo comuni.
+3. Usa il suggerimento iniziale, scegli manualmente le copie da conservare o
+   applica un criterio a tutti i gruppi. Il suggerimento privilegia il file
+   più vicino alla cartella selezionata e, a pari livello, la modifica meno recente.
+4. Se confermi **Sposta in quarantena**, l'app ricontrolla i file e sposta le
+   copie selezionate in `SaveYourStorage_Quarantena` dentro la cartella scelta.
+   Puoi ripristinarle riportandole nella posizione originale. I file in
+   quarantena occupano spazio fino alla loro rimozione manuale.
 
 ## Menu contestuale di Esplora file
 

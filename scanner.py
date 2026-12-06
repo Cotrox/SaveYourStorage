@@ -11,6 +11,8 @@ import json
 import subprocess
 from pathlib import Path
 
+QUARANTINE_DIR_NAME = "SaveYourStorage_Quarantena"
+
 VIDEO_EXTENSIONS = {
     ".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv",
     ".wmv", ".m4v", ".ts", ".3gp", ".m2ts", ".ogv"
@@ -132,7 +134,8 @@ def scan_target(target_path: str, ffprobe_bin: str = "ffprobe", probe_meta: bool
     files = []
 
     if is_dir:
-        for root, _, filenames in os.walk(p):
+        for root, directories, filenames in os.walk(p):
+            directories[:] = [name for name in directories if name.casefold() != QUARANTINE_DIR_NAME.casefold()]
             for fname in filenames:
                 fp = Path(root) / fname
                 ext = fp.suffix.lower()

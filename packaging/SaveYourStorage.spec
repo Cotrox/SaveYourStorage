@@ -20,12 +20,7 @@ a = Analysis(
 )
 pyz = PYZ(a.pure)
 
-exe = EXE(
-    pyz,
-    a.scripts,
-    [],
-    exclude_binaries=True,
-    name='SaveYourStorage',
+exe_options = dict(
     debug=False,
     bootloader_ignore_signals=False,
     strip=False,
@@ -38,6 +33,16 @@ exe = EXE(
     entitlements_file=None,
     icon=str(ROOT / "assets" / "icon.ico"),
 )
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="SaveYourStorage",
+    **exe_options,
+)
+
 coll = COLLECT(
     exe,
     a.binaries,
@@ -46,5 +51,15 @@ coll = COLLECT(
     upx=False,
     upx_exclude=[],
     name='SaveYourStorage',
+)
+
+standalone = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.datas,
+    [],
+    name="SaveYourStorage-Standalone",
+    **exe_options,
 )
 

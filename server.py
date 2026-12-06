@@ -24,6 +24,7 @@ from http import HTTPStatus
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 from scanner import scan_target, format_size, VIDEO_EXTENSIONS, IMAGE_EXTENSIONS
+from duplicates import AUDIO_EXTENSIONS, scan_duplicates
 from engine import MediaEngine
 from windows_context import configure_context_menu
 
@@ -433,16 +434,17 @@ def ask_native_file():
     root.destroy()
     return selected
 
-def ask_native_folder():
+def ask_native_folder(title="Seleziona la cartella con i file da elaborare"):
     """Triggers native Windows open folder dialog."""
     import tkinter as tk
     from tkinter import filedialog
     root = tk.Tk()
     root.withdraw()
     root.attributes('-topmost', True)
-    selected = filedialog.askdirectory(title="Seleziona la cartella con i file da elaborare")
-    root.destroy()
-    return selected
+    try:
+        return filedialog.askdirectory(title=title, mustexist=True)
+    finally:
+        root.destroy()
 
 def ask_native_output_folder(initial_dir=""):
     """Triggers native Windows output folder selection."""
@@ -467,6 +469,15 @@ def open_folder_in_explorer(folder_path):
             subprocess.run(["xdg-open", str(p)])
         return True
     return False
+
+
+class SaveYourStorageServer(ThreadingHTTPServer):
+    def __init__(self, address):
+        super().__init__(address, SaveYourStorageHTTPHandler)
+        self.duplicate_lock = threading.Lock()
+        self.duplicate_report = None
+        self.file_operation_lock = threading.Lock()
+
 
 class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
@@ -513,6 +524,30 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
         if path == "/api/system-info" or path == "/api/install-status":
             return self.send_json(component_status())
 
+        if path == "/api/duplicates/preview":
+            report = self.server.duplicate_report
+            if not report or query.get("report", [""])[0] != report.id:
+                return self.send_error(404)
+            try:
+                file = report.preview(query.get("group", [""])[0], query.get("file", [""])[0])
+                if file.preview_kind() == "text":
+                    with file.path.open("rb") as source:
+                        content = source.read(8193)
+                    encoding = "utf-16" if content.startswith((b"\xff\xfe", b"\xfe\xff")) else "utf-8-sig"
+                    if encoding != "utf-16" and b"\x00" in content:
+                        return self.send_error(415)
+                    return self.send_json({
+                        "text": content[:8192].decode(encoding, errors="replace"),
+                        "truncated": len(content) > 8192,
+                    })
+            except (OSError, ValueError):
+                return self.send_error(404)
+            try:
+                return self.handle_media_preview(file.path, extra_extensions=AUDIO_EXTENSIONS)
+            except (OSError, ValueError):
+                self.close_connection = True
+                return
+
         if path == "/media-preview":
             raw_path = query.get("path", [""])[0]
             if not raw_path:
@@ -557,11 +592,11 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
         else:
             self.send_error(404, "Not Found")
 
-    def handle_media_preview(self, media_path_str: str):
+    def handle_media_preview(self, media_path_str, extra_extensions=frozenset()):
         """Streams media files with HTTP 206 Partial Content (Range) support."""
         media_file = Path(media_path_str)
         if (
-            media_file.suffix.lower() not in VIDEO_EXTENSIONS | IMAGE_EXTENSIONS
+            media_file.suffix.lower() not in VIDEO_EXTENSIONS | IMAGE_EXTENSIONS | extra_extensions
             or not media_file.is_file()
         ):
             self.send_error(404, "Media file non trovato")
@@ -574,13 +609,20 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
 
         range_header = self.headers.get("Range")
         if range_header:
-            # Parse Range: bytes=start-end
-            bytes_range = range_header.replace("bytes=", "").strip()
-            parts = bytes_range.split("-")
-            start = int(parts[0]) if parts[0] else 0
-            end = int(parts[1]) if parts[1] else file_size - 1
-
-            if start >= file_size or end >= file_size or start > end:
+            try:
+                unit, bounds = range_header.split("=", 1)
+                first, last = bounds.strip().split("-", 1)
+                if unit != "bytes":
+                    raise ValueError
+                if first:
+                    start = int(first)
+                    end = min(int(last), file_size - 1) if last else file_size - 1
+                else:
+                    start = max(file_size - int(last), 0)
+                    end = file_size - 1
+                if not 0 <= start <= end:
+                    raise ValueError
+            except ValueError:
                 self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
                 self.send_header("Content-Range", f"bytes */{file_size}")
                 self.end_headers()
@@ -639,6 +681,9 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
             body = json.loads(post_data.decode("utf-8")) if post_data else {}
         except Exception:
             body = {}
+
+        if path.startswith("/api/duplicates/"):
+            return self.handle_duplicates(path, body)
 
         if path == "/api/browse-file":
             selected = ask_native_file()
@@ -702,9 +747,6 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
                 return self.send_json({
                     "error": "FFmpeg e FFprobe sono necessari per elaborare i file. Reinstallali dalle Impostazioni."
                 }, status_code=412)
-            if manager.is_running:
-                return self.send_json({"error": "Un'elaborazione è già in corso"}, status_code=409)
-
             items = body.get("items", [])
             output_dir = body.get("output_dir", "")
             options = body.get("options", {})
@@ -717,10 +759,17 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
                 first_item_path = Path(items[0]["path"])
                 output_dir = str(first_item_path.parent / "SaveYourStorage_Output")
 
-            manager.reset(items, output_dir, options)
-            thread = threading.Thread(target=manager.worker_loop, daemon=True)
-            manager.worker_thread = thread
-            thread.start()
+            if not self.server.file_operation_lock.acquire(blocking=False):
+                return self.send_json({"error": "Attendi la fine dello spostamento delle copie."}, status_code=409)
+            try:
+                if manager.is_running:
+                    return self.send_json({"error": "Un'elaborazione è già in corso"}, status_code=409)
+                manager.reset(items, output_dir, options)
+                thread = threading.Thread(target=manager.worker_loop, daemon=True)
+                manager.worker_thread = thread
+                thread.start()
+            finally:
+                self.server.file_operation_lock.release()
 
             return self.send_json({"status": "started", "output_dir": output_dir})
 
@@ -730,6 +779,43 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
 
         else:
             self.send_error(404, "Not Found")
+
+    def handle_duplicates(self, path, body):
+        if not isinstance(body, dict):
+            return self.send_json({"error": "Richiesta non valida."}, status_code=400)
+        if path == "/api/duplicates/browse":
+            try:
+                selected = ask_native_folder("Seleziona la cartella in cui cercare i duplicati")
+                return self.send_json({"path": selected})
+            except Exception as exc:
+                return self.send_json({"error": str(exc)}, status_code=500)
+
+        if not self.server.duplicate_lock.acquire(blocking=False):
+            return self.send_json({"error": "Un'operazione sui duplicati è già in corso."}, status_code=409)
+        try:
+            if path == "/api/duplicates/scan":
+                target = body.get("path")
+                if not isinstance(target, str) or not target or not Path(target).is_absolute():
+                    raise ValueError("Scegli una cartella da analizzare.")
+                report = scan_duplicates(target)
+                self.server.duplicate_report = report
+                return self.send_json(report.describe())
+
+            if path == "/api/duplicates/quarantine":
+                report = self.server.duplicate_report
+                if not report or report.id != body.get("report"):
+                    return self.send_json({"error": "Il report è scaduto. Ripeti la scansione."}, status_code=409)
+                with self.server.file_operation_lock:
+                    if manager.is_running:
+                        return self.send_json({"error": "Attendi la fine dell'ottimizzazione prima di spostare le copie."}, status_code=409)
+                    result = report.quarantine(body.get("selection"))
+                return self.send_json(result)
+
+            return self.send_error(404)
+        except (OSError, ValueError) as exc:
+            return self.send_json({"error": str(exc)}, status_code=400)
+        finally:
+            self.server.duplicate_lock.release()
 
 def open_desktop_window(port):
     url = f"http://127.0.0.1:{port}"
@@ -744,7 +830,7 @@ def open_desktop_window(port):
 
 
 def run_server(port=5678, desktop=False, startup_file=None):
-    with ThreadingHTTPServer(("127.0.0.1", port), SaveYourStorageHTTPHandler) as httpd:
+    with SaveYourStorageServer(("127.0.0.1", port)) as httpd:
         httpd.startup_file = startup_file
         if desktop:
             open_desktop_window(httpd.server_port)
