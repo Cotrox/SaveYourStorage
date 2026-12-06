@@ -2,14 +2,16 @@
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
-  IgnorableNamespaces="uap">
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
   <Identity Name="SaveYourStorage"
             Publisher="CN=SaveYourStorage"
-            Version="1.0.0.0" />
+            Version="1.0.0.0"
+            ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>SaveYourStorage</DisplayName>
     <PublisherDisplayName>Giuseppe Antonino Cotroneo</PublisherDisplayName>
-    <Description>Ottimizzatore media e video trimmer desktop.</Description>
+    <Description>Ottimizzazione media e gestione duplicati.</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
   <Resources>
@@ -26,10 +28,13 @@
                  EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements AppListEntry="default"
                           DisplayName="SaveYourStorage"
-                          Description="Ottimizzatore media e video trimmer desktop."
+                          Description="Ottimizzazione media e gestione duplicati."
                           BackgroundColor="#18181C"
                           Square150x150Logo="Assets\Square150x150Logo.png"
                           Square44x44Logo="Assets\Square44x44Logo.png" />
     </Application>
   </Applications>
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
 </Package>

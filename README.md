@@ -11,20 +11,18 @@ e dialoga con un server in ascolto solo su `127.0.0.1`.
 
 ## Installazione su Windows
 
-### Versione portabile (Windows x64)
+### Download per Windows x64
 
-1. Nella scheda **Releases** del repository scarica `SaveYourStorage-win-x64.zip`.
-2. Estrai tutto lo ZIP in una cartella stabile, ad esempio
-   `Documenti\SaveYourStorage`. Tieni `SaveYourStorage.exe` e la cartella
-   `_internal` insieme.
-3. Avvia `SaveYourStorage.exe`. Se mancano FFmpeg e FFprobe, usa la procedura di
-   prima configurazione per scaricarli. Il download richiede una connessione.
-   Puoi anche usare una copia di FFmpeg e FFprobe disponibile nel `PATH`.
-4. Per aggiornare l'app, chiudila e sostituisci la cartella portabile con la
-   nuova versione. I componenti scaricati dall'app sono salvati in
-   `%LOCALAPPDATA%\SaveYourStorage\components`.
+| File | Come si usa |
+| --- | --- |
+| `SaveYourStorage-Setup.exe` | Installa per l'utente corrente, aggiunge il collegamento al menu Start e consente la rimozione da **Impostazioni → App installate**. |
+| `SaveYourStorage-Standalone.exe` | Avvia l'app direttamente. Contiene il runtime e le risorse dell'app in un unico file. |
+| `SaveYourStorage.msix` | Pacchetto per Microsoft Store o App Installer. Per installarlo direttamente serve una firma attendibile. |
 
-Puoi anche scaricare e avviare direttamente `SaveYourStorage-Standalone.exe`.
+Alla prima elaborazione dei media, se mancano FFmpeg e FFprobe, puoi scaricarli
+dalle impostazioni dell'app o usare una copia disponibile nel `PATH`.
+I componenti scaricati dall'app sono salvati in
+`%LOCALAPPDATA%\SaveYourStorage\components`.
 
 ### Avvio dal codice sorgente
 
@@ -74,14 +72,16 @@ scaricare i componenti su richiesta e quando apri i link di supporto.
 
 ## Menu contestuale di Esplora file
 
-Dalla cartella portabile, apri PowerShell ed esegui:
+Dalla cartella che contiene il file portabile, apri PowerShell ed esegui:
 
 ```powershell
-Start-Process -FilePath .\SaveYourStorage.exe -ArgumentList '--install-context-menu' -Wait
+Start-Process -FilePath .\SaveYourStorage-Standalone.exe -ArgumentList '--install-context-menu' -Wait
 ```
 
-Se usi il sorgente, esegui `python server.py --install-context-menu` dalla
-cartella del progetto. La voce **Comprimi con SaveYourStorage** viene aggiunta
+Se usi la versione installata, passa lo stesso argomento al file
+`SaveYourStorage.exe` nella cartella di installazione. Dal sorgente puoi
+eseguire `python server.py --install-context-menu`. La voce **Comprimi con
+SaveYourStorage** viene aggiunta
 per l'utente corrente e compare per un singolo video o immagine supportati.
 Su Windows 11 cercala in **Mostra altre opzioni**. La voce apre l'app con il
 file già caricato. Premi **Avvia Ottimizzazione** dopo aver scelto le impostazioni.

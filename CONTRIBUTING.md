@@ -1,21 +1,24 @@
 ﻿# Contribuire a SaveYourStorage
 
 Installa Python 3.13 con Tcl/Tk e avvia il progetto con `.\start.bat`.
-Per verificare la build da PowerShell:
+Per generare i tre file di distribuzione usa PowerShell e il Windows SDK.
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m PyInstaller --noconfirm --clean packaging\SaveYourStorage.spec
+$env:SYS_BUILD_PYTHON = (Resolve-Path .\.venv\Scripts\python.exe).Path
+.\build_windows.ps1
 ```
 
-Se Python e PyInstaller sono già disponibili nello stesso ambiente puoi
-usare `.\build_exe.bat`. La build produce
-`dist\SaveYourStorage-Standalone.exe` e la cartella portabile
-`dist\SaveYourStorage\`, usata anche per il pacchetto MSIX.
-Avvia un eseguibile, apri un file multimediale di prova ed elabora una copia.
-Prova la scansione duplicati e il menu contestuale con percorsi che contengono
-spazi e caratteri accentati.
+Lo script trova `makeappx.exe` nel Windows SDK. Puoi indicarlo con `-MakeAppx`.
+Usa il compilatore Inno Setup già disponibile o scarica una copia verificata
+in `build\inno-setup`. Puoi anche indicare il compilatore con `-InnoSetup`.
+
+La build genera `SaveYourStorage.msix`, `SaveYourStorage-Standalone.exe` e
+`SaveYourStorage-Setup.exe` in `dist\`. La cartella `dist\SaveYourStorage\`
+contiene i file usati per comporre i due installer. Con
+`.\build_windows.ps1 -PackageOnly` puoi generare i pacchetti partendo da
+una build PyInstaller già pronta.
 
 ## Struttura
 
@@ -27,23 +30,20 @@ spazi e caratteri accentati.
 | `windows_context.py` | Installazione e rimozione del comando di Esplora file |
 | `web/` e `assets/` | Interfaccia e risorse grafiche |
 | `scripts/` | Generazione delle icone e download manuale per sviluppo |
-| `packaging/` | Configurazione PyInstaller e pacchetto MSIX |
+| `packaging/` | Configurazione PyInstaller, MSIX e setup Windows |
 | `.github/workflows/` | Build e distribuzione della versione portabile |
 
 ## Distribuzione
 
-Un tag come `v1.0.0` genera una release con lo ZIP portabile e l'eseguibile
-standalone. Un avvio manuale del workflow genera entrambi tra gli artefatti
-di GitHub Actions.
+Un tag come `v1.0.0` genera una release con il pacchetto MSIX, l'eseguibile
+portabile e il setup. Un avvio manuale del workflow genera i tre file tra
+gli artefatti di GitHub Actions. I pacchetti usano la versione in `VERSION`.
 FFmpeg e FFprobe vengono installati sul PC dell'utente dopo il suo consenso,
 oppure rilevati se già disponibili.
 
-Per costruire un MSIX in locale, installa Windows SDK e usa
-`.\packaging\build_msix.ps1 -Version 1.0.0` dopo la build PyInstaller. Se
-`makeappx.exe` non è nel PATH, passa il suo percorso con `-MakeAppx`.
-Per firmare usa `-Publisher` con il publisher appropriato e `-Certificate`
-con il percorso del certificato. Conserva certificati e chiavi fuori dal
-repository.
+La build genera un MSIX senza firma se non riceve un certificato. Per firmarlo
+passa `-Publisher` con il soggetto del certificato e `-Certificate` con il
+percorso del file PFX. Conserva certificati e chiavi fuori dal repository.
 
 Usa file di prova sintetici o redistribuibili e verifica che gli originali
 restino intatti dopo l'elaborazione.
