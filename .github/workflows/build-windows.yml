@@ -17,10 +17,13 @@ jobs:
 
       - uses: actions/setup-python@v5
         with:
-          python-version: "3.13"
+          python-version-file: .python-version
 
       - name: Install build dependencies
         run: python -m pip install -r requirements.txt
+
+      - name: Run regression tests
+        run: python -m unittest discover -s tests -v
 
       - name: Build portable app and installers
         run: .\build_windows.ps1
@@ -50,6 +53,5 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            SaveYourStorage.msix
             SaveYourStorage-Standalone.exe
             SaveYourStorage-Setup.exe

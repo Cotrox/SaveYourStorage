@@ -1,0 +1,6 @@
+@{
+    PackageIdentityName  = ''
+    Publisher            = ''
+    PublisherDisplayName = ''
+    PrivacyPolicyUrl     = ''
+}

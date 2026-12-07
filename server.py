@@ -13,19 +13,19 @@ import json
 import time
 import webbrowser
 import mimetypes
+import secrets
 import threading
 import subprocess
 import urllib.parse
-import urllib.request
 import zipfile
-import shutil
 from pathlib import Path
 from http import HTTPStatus
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
 from scanner import scan_target, format_size, VIDEO_EXTENSIONS, IMAGE_EXTENSIONS
 from duplicates import AUDIO_EXTENSIONS, scan_duplicates
-from engine import MediaEngine
+from engine import MediaEngine, validate_options
+from components import ARCHIVE_SHA256, COMPONENTS_DIR, activate_components, remove_components
 from windows_context import configure_context_menu
 
 # App Directory
@@ -43,7 +43,7 @@ if getattr(sys, 'frozen', False):
 else:
     BASE_DIR = Path(__file__).resolve().parent
 
-# Ensure WEB_DIR, ASSETS_DIR, BIN_DIR find the actual folders
+# Ensure the frontend and assets are available in source and packaged builds.
 WEB_DIR = BASE_DIR / "web"
 if not WEB_DIR.exists():
     for cand in [
@@ -68,19 +68,7 @@ if not ASSETS_DIR.exists():
             ASSETS_DIR = cand
             break
 
-BIN_DIR = BASE_DIR / "bin"
-if not BIN_DIR.exists():
-    for cand in [
-        Path(getattr(sys, '_MEIPASS', '')).resolve() / "bin" if getattr(sys, 'frozen', False) else None,
-        Path(sys.executable).resolve().parent / "bin" if getattr(sys, 'frozen', False) else None,
-        Path(sys.executable).resolve().parent / "_internal" / "bin" if getattr(sys, 'frozen', False) else None,
-        Path(__file__).resolve().parent / "bin"
-    ]:
-        if cand and cand.exists():
-            BIN_DIR = cand
-            break
-MANAGED_COMPONENTS_DIR = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "SaveYourStorage" / "components"
-FFMPEG_URL = "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip"
+# Engine setup is shared with the component installer.
 
 # Engine setup
 engine = MediaEngine()
@@ -99,202 +87,63 @@ installer_state = {
 
 def component_status():
     binaries = engine.locate_binaries()
-    flag_file = MANAGED_COMPONENTS_DIR / "uninstalled.flag"
-    is_uninstalled = flag_file.exists() or binaries.get("uninstalled", False)
-
-    filename = lambda name: name + (".exe" if os.name == "nt" else "")
-    managed_ffmpeg = MANAGED_COMPONENTS_DIR / filename("ffmpeg")
-    managed_ffprobe = MANAGED_COMPONENTS_DIR / filename("ffprobe")
-    bundled_ffmpeg = BIN_DIR / filename("ffmpeg")
-    bundled_ffprobe = BIN_DIR / filename("ffprobe")
-
-    ffmpeg_installed = binaries["ffmpeg_available"] and not is_uninstalled
-    ffprobe_installed = binaries["ffprobe_available"] and not is_uninstalled
-    overall_available = binaries["available"] and not is_uninstalled
-
-    def get_source(candidate_path, managed_file, bundled_file, is_inst):
-        if not is_inst or not candidate_path:
-            return "missing"
-        try:
-            cand = Path(candidate_path).resolve()
-            if managed_file.exists() and cand == managed_file.resolve():
-                return "managed"
-            if bundled_file.exists() and cand == bundled_file.resolve():
-                return "bundled"
-        except Exception:
-            pass
-        return "system"
-
+    managed = COMPONENTS_DIR / ARCHIVE_SHA256
     with installer_lock:
-        inst_copy = dict(installer_state)
-
-    return {
-        "available": overall_available,
-        "is_uninstalled": is_uninstalled,
-        "ffmpeg": {
-            "installed": ffmpeg_installed,
-            "path": binaries["ffmpeg"] if ffmpeg_installed else "",
-            "source": get_source(binaries["ffmpeg"], managed_ffmpeg, bundled_ffmpeg, ffmpeg_installed),
-        },
-        "ffprobe": {
-            "installed": ffprobe_installed,
-            "path": binaries["ffprobe"] if ffprobe_installed else "",
-            "source": get_source(binaries["ffprobe"], managed_ffprobe, bundled_ffprobe, ffprobe_installed),
-        },
+        installation = dict(installer_state)
+    status = {
+        "available": binaries["available"],
+        "is_uninstalled": binaries["uninstalled"],
         "can_install": True,
-        "installer": inst_copy
+        "installer": installation,
     }
+    for name in ("ffmpeg", "ffprobe"):
+        path = binaries[name]
+        status[name] = {
+            "installed": bool(path),
+            "path": path,
+            "source": ("managed" if Path(path).parent == managed else "system") if path else "missing",
+        }
+    return status
 
-def install_worker(force_download=False):
-    global installer_state
-    filename = lambda name: name + (".exe" if os.name == "nt" else "")
-    MANAGED_COMPONENTS_DIR.mkdir(parents=True, exist_ok=True)
-    archive_path = MANAGED_COMPONENTS_DIR / "ffmpeg_download.zip"
 
-    with installer_lock:
-        installer_state["is_installing"] = True
-        installer_state["status"] = "downloading"
-        installer_state["progress"] = 0.0
-        installer_state["downloaded_bytes"] = 0
-        installer_state["total_bytes"] = 0
-        installer_state["message"] = "Inizializzazione installazione..."
+def install_worker():
+    def on_progress(downloaded, total):
+        with installer_lock:
+            installer_state.update(
+                progress=min(90.0, downloaded / total * 90.0) if total else 5.0,
+                downloaded_bytes=downloaded,
+                total_bytes=total,
+                message=f"Download FFmpeg: {format_size(downloaded)}",
+            )
 
     try:
-        # Clear uninstalled flag
-        flag_file = MANAGED_COMPONENTS_DIR / "uninstalled.flag"
-        if flag_file.exists():
-            flag_file.unlink(missing_ok=True)
-
-        target_ffmpeg = MANAGED_COMPONENTS_DIR / filename("ffmpeg")
-        target_ffprobe = MANAGED_COMPONENTS_DIR / filename("ffprobe")
-        bundled_ffmpeg = BIN_DIR / filename("ffmpeg")
-        bundled_ffprobe = BIN_DIR / filename("ffprobe")
-
-        # Fast path: copy from bundled bin/ if present and not force_download
-        if not force_download:
-            if target_ffmpeg.exists() and target_ffprobe.exists():
-                with installer_lock:
-                    installer_state["progress"] = 100.0
-                    installer_state["status"] = "completed"
-                    installer_state["message"] = "Componenti già disponibili e riattivati!"
-                engine.locate_binaries()
-                return
-
-            if bundled_ffmpeg.exists() and bundled_ffprobe.exists():
-                with installer_lock:
-                    installer_state["message"] = "Copia dei componenti integrati..."
-                    installer_state["progress"] = 40.0
-                shutil.copy2(bundled_ffmpeg, target_ffmpeg)
-                with installer_lock:
-                    installer_state["progress"] = 80.0
-                shutil.copy2(bundled_ffprobe, target_ffprobe)
-                with installer_lock:
-                    installer_state["progress"] = 100.0
-                    installer_state["status"] = "completed"
-                    installer_state["message"] = "Componenti integrati configurati con successo!"
-                engine.locate_binaries()
-                return
-
-        # Download from GitHub release
+        activate_components(on_progress)
         with installer_lock:
-            installer_state["message"] = "Connessione ai server GitHub per FFmpeg..."
-            installer_state["progress"] = 5.0
-
-        req = urllib.request.Request(
-            FFMPEG_URL,
-            headers={
-                "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) SaveYourStorage/1.0"
-            }
-        )
-
-        with urllib.request.urlopen(req, timeout=30) as resp, open(archive_path, "wb") as f_out:
-            total_size = int(resp.headers.get("Content-Length", 0))
-            with installer_lock:
-                installer_state["total_bytes"] = total_size
-            downloaded = 0
-            chunk_size = 65536
-            while True:
-                chunk = resp.read(chunk_size)
-                if not chunk:
-                    break
-                f_out.write(chunk)
-                downloaded += len(chunk)
-                if total_size > 0:
-                    pct = round(downloaded / total_size * 100.0, 1)
-                    with installer_lock:
-                        installer_state["downloaded_bytes"] = downloaded
-                        installer_state["progress"] = min(90.0, pct * 0.9)
-                        installer_state["message"] = f"Download: {pct:.0f}% ({format_size(downloaded)} di {format_size(total_size)})"
-
+            installer_state.update(status="completed", progress=100.0,
+                                   message="Componenti verificati e disponibili.")
+    except (OSError, ValueError, zipfile.BadZipFile) as exc:
         with installer_lock:
-            installer_state["status"] = "extracting"
-            installer_state["progress"] = 92.0
-            installer_state["message"] = "Estrazione ed installazione dei componenti..."
-
-        extracted = set()
-        with zipfile.ZipFile(archive_path) as archive:
-            for member in archive.infolist():
-                name = Path(member.filename).name.lower()
-                if name in {"ffmpeg.exe", "ffprobe.exe", "ffmpeg", "ffprobe"}:
-                    destination = MANAGED_COMPONENTS_DIR / name
-                    with archive.open(member) as src, open(destination, "wb") as tgt:
-                        shutil.copyfileobj(src, tgt)
-                    extracted.add(name)
-
-        if archive_path.exists():
-            archive_path.unlink(missing_ok=True)
-
-        needed = {"ffmpeg.exe", "ffprobe.exe"} if os.name == 'nt' else {"ffmpeg", "ffprobe"}
-        if not needed.issubset(extracted):
-            raise RuntimeError("L'archivio scaricato non contiene entrambi i componenti necessari (FFmpeg e FFprobe).")
-
-        with installer_lock:
-            installer_state["progress"] = 100.0
-            installer_state["status"] = "completed"
-            installer_state["message"] = "Installazione completata con successo! Componenti pronti."
-
-        engine.locate_binaries()
-
-    except Exception as exc:
-        with installer_lock:
-            installer_state["status"] = "error"
-            installer_state["message"] = f"Errore durante l'installazione: {exc}"
-        if archive_path.exists():
-            archive_path.unlink(missing_ok=True)
+            installer_state.update(status="error", message=f"Installazione fallita: {exc}")
     finally:
         with installer_lock:
             installer_state["is_installing"] = False
 
-def start_install_components(force_download=False):
+
+def start_install_components():
     with installer_lock:
         if installer_state["is_installing"]:
             return False
-    t = threading.Thread(target=install_worker, args=(force_download,), daemon=True)
-    t.start()
-    return True
-
-def uninstall_components():
-    MANAGED_COMPONENTS_DIR.mkdir(parents=True, exist_ok=True)
-    flag_file = MANAGED_COMPONENTS_DIR / "uninstalled.flag"
-    flag_file.touch(exist_ok=True)
-
-    filename = lambda name: name + (".exe" if os.name == "nt" else "")
-    for name in (filename("ffmpeg"), filename("ffprobe")):
-        target = MANAGED_COMPONENTS_DIR / name
-        if target.exists():
-            try:
-                target.unlink()
-            except OSError as exc:
-                raise RuntimeError(f"Impossibile rimuovere {name}: {exc}") from exc
-
-    with installer_lock:
-        installer_state["is_installing"] = False
-        installer_state["status"] = "idle"
-        installer_state["progress"] = 0.0
-        installer_state["message"] = ""
-
-    engine.locate_binaries()
-    return component_status()
+        installer_state.update(
+            is_installing=True, status="downloading", progress=0.0, downloaded_bytes=0,
+            total_bytes=0, message="Preparazione dei componenti..."
+        )
+        try:
+            threading.Thread(target=install_worker, daemon=True).start()
+        except RuntimeError:
+            installer_state.update(is_installing=False, status="error",
+                                   message="Impossibile avviare l'installazione.")
+            raise
+        return True
 
 # Processing State Manager
 class ProcessManager:
@@ -316,6 +165,7 @@ class ProcessManager:
 
     def reset(self, items, output_dir, options):
         with self.lock:
+            engine.cancel_requested = False
             self.is_running = True
             self.cancel_requested = False
             self.items = items
@@ -352,7 +202,7 @@ class ProcessManager:
                 "total_saved_bytes": self.total_saved_bytes,
                 "total_saved_formatted": format_size(self.total_saved_bytes),
                 "total_saved_percentage": overall_saved_pct,
-                "items": self.items
+                "items": [dict(item) for item in self.items]
             }
 
     def cancel(self):
@@ -408,6 +258,8 @@ class ProcessManager:
             self.is_running = False
             if self.cancel_requested:
                 self.current_status_text = "Operazione annullata dall'utente."
+            elif any(item["status"] == "error" for item in self.items):
+                self.current_status_text = "Elaborazione conclusa con errori."
             else:
                 self.current_status_text = "Operazioni completate con successo!"
 
@@ -462,7 +314,7 @@ def ask_native_output_folder(initial_dir=""):
 
 def open_folder_in_explorer(folder_path):
     p = Path(folder_path).resolve()
-    if p.exists():
+    if p.is_dir():
         if os.name == 'nt':
             os.startfile(str(p))
         else:
@@ -474,12 +326,34 @@ def open_folder_in_explorer(folder_path):
 class SaveYourStorageServer(ThreadingHTTPServer):
     def __init__(self, address):
         super().__init__(address, SaveYourStorageHTTPHandler)
+        self.launch_token = secrets.token_urlsafe(32)
+        self.session_token = secrets.token_urlsafe(32)
+        self.last_activity = time.monotonic()
+        self.selection_lock = threading.Lock()
+        self.media_items = {}
+        self.output_directory = None
+        self.duplicate_root = None
+        self.quarantine_directory = None
         self.duplicate_lock = threading.Lock()
         self.duplicate_report = None
         self.file_operation_lock = threading.Lock()
 
+    def select_media(self, target, probe_meta=True):
+        result = scan_target(str(target), ffprobe_bin=engine.ffprobe_bin, probe_meta=probe_meta)
+        items = result["items"]
+        for item in items:
+            item["id"] = secrets.token_urlsafe(24)
+        output = Path(items[0]["path"]).parent / "SaveYourStorage_Output" if items else None
+        with self.selection_lock:
+            self.media_items = {item["id"]: dict(item) for item in items}
+            self.output_directory = output
+        result["output_dir"] = str(output) if output else ""
+        return result
+
 
 class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
+    timeout = 30
+
     def log_message(self, format, *args):
         # Silence routine static asset logs, log only errors or important requests
         pass
@@ -493,6 +367,13 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def end_headers(self):
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", "default-src 'self'; style-src 'self' 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        super().end_headers()
+
     def is_local_request(self):
         host = f"127.0.0.1:{self.server.server_port}"
         origin = self.headers.get("Origin")
@@ -502,6 +383,15 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
             and origin in (None, f"http://{host}")
         )
 
+    def is_session_request(self):
+        authorization = self.headers.get("Authorization", "")
+        authorized = authorization.isascii() and secrets.compare_digest(
+            authorization, f"Bearer {self.server.session_token}"
+        )
+        if authorized:
+            self.server.last_activity = time.monotonic()
+        return authorized
+
     def do_GET(self):
         if not self.is_local_request():
             return self.send_error(403)
@@ -509,12 +399,17 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
         path = parsed.path
         query = urllib.parse.parse_qs(parsed.query)
 
+        # Media elements cannot set Authorization headers. Their URLs use
+        # unguessable identifiers issued after the user selects files.
+        if path.startswith("/api/") and path != "/api/duplicates/preview" and not self.is_session_request():
+            return self.send_json({"error": "Sessione scaduta. Riapri l'app."}, status_code=403)
+
         if path == "/api/startup-file":
             target = getattr(self.server, "startup_file", None)
             if target is None:
                 return self.send_json({})
             try:
-                return self.send_json(scan_target(str(target), ffprobe_bin=engine.ffprobe_bin))
+                return self.send_json(self.server.select_media(target))
             except (OSError, ValueError) as exc:
                 return self.send_json({"error": str(exc)}, status_code=400)
 
@@ -549,13 +444,21 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
                 return
 
         if path == "/media-preview":
-            raw_path = query.get("path", [""])[0]
-            if not raw_path:
-                self.send_error(400, "Missing path parameter")
-                return
-            return self.handle_media_preview(raw_path)
+            with self.server.selection_lock:
+                item = self.server.media_items.get(query.get("id", [""])[0])
+            if item is None:
+                return self.send_error(404)
+            return self.handle_media_preview(item["path"])
 
         # Static assets
+        if path == "/privacy":
+            privacy = (BASE_DIR / "PRIVACY.md").read_bytes()
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain; charset=utf-8")
+            self.send_header("Content-Length", str(len(privacy)))
+            self.end_headers()
+            self.wfile.write(privacy)
+            return
         if path == "/" or path == "/index.html":
             file_to_serve = WEB_DIR / "index.html"
         elif path.startswith("/assets/"):
@@ -595,10 +498,11 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
     def handle_media_preview(self, media_path_str, extra_extensions=frozenset()):
         """Streams media files with HTTP 206 Partial Content (Range) support."""
         media_file = Path(media_path_str)
-        if (
-            media_file.suffix.lower() not in VIDEO_EXTENSIONS | IMAGE_EXTENSIONS | extra_extensions
-            or not media_file.is_file()
-        ):
+        try:
+            available = media_file.is_file() and media_file.resolve(strict=True) == media_file
+        except OSError:
+            available = False
+        if not available or media_file.suffix.lower() not in VIDEO_EXTENSIONS | IMAGE_EXTENSIONS | extra_extensions:
             self.send_error(404, "Media file non trovato")
             return
 
@@ -631,6 +535,7 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
             length = end - start + 1
             self.send_response(HTTPStatus.PARTIAL_CONTENT)
             self.send_header("Content-Type", mime_type)
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Range", f"bytes {start}-{end}/{file_size}")
             self.send_header("Content-Length", str(length))
             self.send_header("Accept-Ranges", "bytes")
@@ -650,17 +555,11 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
         else:
             self.send_response(HTTPStatus.OK)
             self.send_header("Content-Type", mime_type)
+            self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(file_size))
             self.send_header("Accept-Ranges", "bytes")
             self.end_headers()
             with open(media_file, "rb") as f:
-                shutil_copyfileobj = getattr(os, "sendfile", None)
-                if shutil_copyfileobj and hasattr(self.wfile, "fileno"):
-                    try:
-                        os.sendfile(self.wfile.fileno(), f.fileno(), 0, file_size)
-                        return
-                    except Exception:
-                        pass
                 chunk_size = 64 * 1024
                 while True:
                     chunk = f.read(chunk_size)
@@ -671,16 +570,32 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
     def do_POST(self):
         if not self.is_local_request():
             return self.send_error(403)
-        parsed = urllib.parse.urlparse(self.path)
-        path = parsed.path
-
-        content_length = int(self.headers.get("Content-Length", 0))
-        post_data = self.rfile.read(content_length) if content_length > 0 else b"{}"
+        path = urllib.parse.urlparse(self.path).path
+        if path == "/api/session":
+            code = self.headers.get("X-Launch-Code", "")
+            with self.server.selection_lock:
+                launch_token = self.server.launch_token
+                if launch_token and code.isascii() and secrets.compare_digest(code, launch_token):
+                    self.server.launch_token = None
+                    self.server.last_activity = time.monotonic()
+                    return self.send_json({"token": self.server.session_token})
+            return self.send_json({"error": "Riapri l'app per avviare una nuova sessione."}, status_code=403)
+        if not self.is_session_request():
+            return self.send_json({"error": "Sessione scaduta. Riapri l'app."}, status_code=403)
 
         try:
-            body = json.loads(post_data.decode("utf-8")) if post_data else {}
-        except Exception:
-            body = {}
+            content_length = int(self.headers.get("Content-Length", 0))
+            if content_length < 0 or self.headers.get("Transfer-Encoding"):
+                raise ValueError
+            if content_length > 4 * 1024 * 1024:
+                return self.send_json({"error": "Richiesta troppo grande."}, status_code=413)
+            if content_length and self.headers.get_content_type() != "application/json":
+                return self.send_json({"error": "Atteso un corpo JSON."}, status_code=415)
+            body = json.loads(self.rfile.read(content_length)) if content_length else {}
+            if not isinstance(body, dict):
+                raise ValueError
+        except (ValueError, RecursionError):
+            return self.send_json({"error": "Richiesta non valida."}, status_code=400)
 
         if path.startswith("/api/duplicates/"):
             return self.handle_duplicates(path, body)
@@ -690,7 +605,7 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
             if not selected:
                 return self.send_json({"selected": False, "path": ""})
             try:
-                scanned = scan_target(selected, ffprobe_bin=engine.ffprobe_bin, probe_meta=True)
+                scanned = self.server.select_media(selected)
                 return self.send_json({"selected": True, "path": selected, "data": scanned})
             except Exception as e:
                 return self.send_json({"selected": True, "path": selected, "error": str(e)}, status_code=400)
@@ -700,70 +615,72 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
             if not selected:
                 return self.send_json({"selected": False, "path": ""})
             try:
-                scanned = scan_target(selected, ffprobe_bin=engine.ffprobe_bin, probe_meta=False)
+                scanned = self.server.select_media(selected, probe_meta=False)
                 return self.send_json({"selected": True, "path": selected, "data": scanned})
             except Exception as e:
                 return self.send_json({"selected": True, "path": selected, "error": str(e)}, status_code=400)
 
         elif path == "/api/browse-output-folder":
-            initial_dir = body.get("initial_dir", "")
-            selected = ask_native_output_folder(initial_dir)
-            return self.send_json({"selected": bool(selected), "path": selected})
+            with self.server.selection_lock:
+                initial_dir = self.server.output_directory
+            selected = ask_native_output_folder(str(initial_dir) if initial_dir else "")
+            if not selected:
+                return self.send_json({"selected": False, "path": ""})
+            folder = Path(selected).resolve()
+            with self.server.selection_lock:
+                self.server.output_directory = folder
+            return self.send_json({"selected": True, "path": str(folder)})
 
         elif path == "/api/open-folder":
-            target_path = body.get("path", "")
-            success = open_folder_in_explorer(target_path)
+            requested = body.get("path")
+            with self.server.selection_lock:
+                folders = (self.server.output_directory, self.server.quarantine_directory)
+            target = next((folder for folder in folders if folder is not None and requested == str(folder)), None)
+            success = target is not None and target.resolve() == target and open_folder_in_explorer(target)
             return self.send_json({"success": success})
 
-        elif path == "/api/open-kofi":
-            webbrowser.open("https://ko-fi.com/cotrox")
-            return self.send_json({"success": True})
-
         elif path == "/api/install-components":
-            force = body.get("force_download", False)
-            started = start_install_components(force_download=force)
+            started = start_install_components()
             return self.send_json({"started": started, "components": component_status()})
 
         elif path == "/api/uninstall-components":
-            if manager.is_running:
-                return self.send_json({"error": "Arresta l'elaborazione prima di rimuovere i componenti."}, status_code=409)
-            try:
-                return self.send_json({"status": "uninstalled", "components": uninstall_components()})
-            except Exception as exc:
-                return self.send_json({"error": f"Rimozione componenti fallita: {exc}"}, status_code=500)
-
-        elif path == "/api/scan":
-            target_path = body.get("target_path", "")
-            if not target_path:
-                return self.send_json({"error": "Percorso mancante"}, status_code=400)
-            try:
-                scanned = scan_target(target_path, ffprobe_bin=engine.ffprobe_bin, probe_meta=True)
-                return self.send_json(scanned)
-            except Exception as e:
-                return self.send_json({"error": str(e)}, status_code=400)
+            with self.server.file_operation_lock, installer_lock:
+                if manager.is_running or installer_state["is_installing"]:
+                    return self.send_json({"error": "Attendi la fine dell'operazione in corso."}, status_code=409)
+                try:
+                    remove_components()
+                    installer_state.update(status="idle", progress=0.0, message="", downloaded_bytes=0, total_bytes=0)
+                except OSError as exc:
+                    return self.send_json({"error": f"Rimozione componenti fallita: {exc}"}, status_code=500)
+            return self.send_json({"status": "uninstalled", "components": component_status()})
 
         elif path == "/api/process":
-            if not component_status()["available"]:
-                return self.send_json({
-                    "error": "FFmpeg e FFprobe sono necessari per elaborare i file. Reinstallali dalle Impostazioni."
-                }, status_code=412)
-            items = body.get("items", [])
-            output_dir = body.get("output_dir", "")
+            item_ids = body.get("item_ids")
             options = body.get("options", {})
-
-            if not items:
-                return self.send_json({"error": "Nessun elemento da elaborare"}, status_code=400)
-
-            if not output_dir:
-                # Default output directory: parent folder of first item + "_SaveYourStorage_Output"
-                first_item_path = Path(items[0]["path"])
-                output_dir = str(first_item_path.parent / "SaveYourStorage_Output")
+            if not isinstance(item_ids, list) or not item_ids or any(not isinstance(item, str) for item in item_ids):
+                return self.send_json({"error": "Seleziona i file da elaborare."}, status_code=400)
+            try:
+                validate_options(options)
+            except ValueError as exc:
+                return self.send_json({"error": str(exc)}, status_code=400)
+            item_ids_set = set(item_ids)
+            with self.server.selection_lock:
+                selected = self.server.media_items
+                output_dir = self.server.output_directory
+                if output_dir is None or len(item_ids_set) != len(item_ids) or not item_ids_set <= selected.keys():
+                    return self.send_json({"error": "La selezione è scaduta. Seleziona nuovamente i file."}, status_code=409)
+                items = [dict(selected[item_id]) for item_id in item_ids]
+            if output_dir.resolve() != output_dir:
+                return self.send_json({"error": "La cartella di destinazione è cambiata."}, status_code=409)
+            output_dir = str(output_dir)
 
             if not self.server.file_operation_lock.acquire(blocking=False):
                 return self.send_json({"error": "Attendi la fine dello spostamento delle copie."}, status_code=409)
             try:
                 if manager.is_running:
                     return self.send_json({"error": "Un'elaborazione è già in corso"}, status_code=409)
+                if not component_status()["available"]:
+                    return self.send_json({"error": "Installa FFmpeg e FFprobe dalle Impostazioni."}, status_code=412)
                 manager.reset(items, output_dir, options)
                 thread = threading.Thread(target=manager.worker_loop, daemon=True)
                 manager.worker_thread = thread
@@ -774,7 +691,9 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
             return self.send_json({"status": "started", "output_dir": output_dir})
 
         elif path == "/api/cancel":
-            manager.cancel()
+            with self.server.file_operation_lock:
+                if manager.is_running:
+                    manager.cancel()
             return self.send_json({"status": "cancelling"})
 
         else:
@@ -786,7 +705,11 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
         if path == "/api/duplicates/browse":
             try:
                 selected = ask_native_folder("Seleziona la cartella in cui cercare i duplicati")
-                return self.send_json({"path": selected})
+                if not selected:
+                    return self.send_json({"path": ""})
+                with self.server.selection_lock:
+                    self.server.duplicate_root = Path(selected).resolve(strict=True)
+                return self.send_json({"path": str(self.server.duplicate_root)})
             except Exception as exc:
                 return self.send_json({"error": str(exc)}, status_code=500)
 
@@ -795,9 +718,11 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
         try:
             if path == "/api/duplicates/scan":
                 target = body.get("path")
-                if not isinstance(target, str) or not target or not Path(target).is_absolute():
+                with self.server.selection_lock:
+                    root = self.server.duplicate_root
+                if root is None or target != str(root) or root.resolve(strict=True) != root:
                     raise ValueError("Scegli una cartella da analizzare.")
-                report = scan_duplicates(target)
+                report = scan_duplicates(root)
                 self.server.duplicate_report = report
                 return self.send_json(report.describe())
 
@@ -809,6 +734,9 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
                     if manager.is_running:
                         return self.send_json({"error": "Attendi la fine dell'ottimizzazione prima di spostare le copie."}, status_code=409)
                     result = report.quarantine(body.get("selection"))
+                if result["destination"]:
+                    with self.server.selection_lock:
+                        self.server.quarantine_directory = Path(result["destination"])
                 return self.send_json(result)
 
             return self.send_error(404)
@@ -817,8 +745,7 @@ class SaveYourStorageHTTPHandler(BaseHTTPRequestHandler):
         finally:
             self.server.duplicate_lock.release()
 
-def open_desktop_window(port):
-    url = f"http://127.0.0.1:{port}"
+def open_desktop_window(url):
     for variable in ("ProgramFiles(x86)", "ProgramFiles"):
         program_files = os.environ.get(variable)
         if program_files:
@@ -832,9 +759,20 @@ def open_desktop_window(port):
 def run_server(port=5678, desktop=False, startup_file=None):
     with SaveYourStorageServer(("127.0.0.1", port)) as httpd:
         httpd.startup_file = startup_file
+        url = f"http://127.0.0.1:{httpd.server_port}/#session={httpd.launch_token}"
         if desktop:
-            open_desktop_window(httpd.server_port)
-        print(f"[SaveYourStorage] Server locale su http://127.0.0.1:{httpd.server_port}")
+            open_desktop_window(url)
+            def close_when_idle():
+                while True:
+                    time.sleep(15)
+                    if (time.monotonic() - httpd.last_activity > 180 and not manager.is_running
+                            and not installer_state["is_installing"] and not httpd.duplicate_lock.locked()):
+                        httpd.shutdown()
+                        return
+
+            threading.Thread(target=close_when_idle, daemon=True).start()
+        else:
+            print(f"[SaveYourStorage] Apri {url}", flush=True)
         httpd.serve_forever()
 
 

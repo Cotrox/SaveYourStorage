@@ -24,12 +24,19 @@ Thumbs.db
 
 # Local maintenance notes
 directives.md
+*.local.psd1
+/packaging/private/
 
 # Runtime media and generated output
 _uploads/
 SaveYourStorage_Output/
+SaveYourStorage_Quarantena/
 *.msix
+*.msixbundle
+*.msixupload
 *.appx
+*.appxbundle
+*.appxupload
 
 # Local configuration, signing keys and tooling
 .env
@@ -40,6 +47,8 @@ SaveYourStorage_Output/
 *.pfx
 *.p12
 *.jks
+*.cer
+*.pvk
 .ssh/
 .aws/
 .agents/

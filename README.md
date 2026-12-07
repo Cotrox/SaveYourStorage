@@ -19,14 +19,14 @@ e dialoga con un server in ascolto solo su `127.0.0.1`.
 | `SaveYourStorage-Standalone.exe` | Avvia l'app direttamente. Contiene il runtime e le risorse dell'app in un unico file. |
 | `SaveYourStorage.msix` | Pacchetto per Microsoft Store o App Installer. Per installarlo direttamente serve una firma attendibile. |
 
-Alla prima elaborazione dei media, se mancano FFmpeg e FFprobe, puoi scaricarli
-dalle impostazioni dell'app o usare una copia disponibile nel `PATH`.
-I componenti scaricati dall'app sono salvati in
-`%LOCALAPPDATA%\SaveYourStorage\components`.
+L'ottimizzazione richiede FFmpeg e FFprobe. L'app propone una versione precisa
+dei componenti e verifica lo SHA-256 prima di installarli in
+`%LOCALAPPDATA%\SaveYourStorage\components`. In sviluppo puoi anche usare
+una copia già disponibile nel `PATH`.
 
 ### Avvio dal codice sorgente
 
-1. Installa **Python 3.13** con Tcl/Tk (per le finestre di selezione) e abilita
+1. Installa **Python 3.14.10 x64** con Tcl/Tk (per le finestre di selezione) e abilita
    **Add Python to PATH** durante l'installazione.
 2. Scarica il codice, estrailo e apri PowerShell nella cartella del progetto.
 3. Avvia l'app con `.\start.bat` oppure `python server.py --desktop`.
@@ -52,7 +52,8 @@ L'avvio dal sorgente usa la libreria standard di Python. Le dipendenze in
    dipendono dal contenuto, dal codec e dalle impostazioni.
 
 L'elaborazione e l'anteprima restano sul PC. L'app accede alla rete per
-scaricare i componenti su richiesta e quando apri i link di supporto.
+scaricare i componenti su richiesta e quando apri i link di supporto. Consulta
+l'[informativa sulla privacy](PRIVACY.md).
 
 ### Duplicati
 
@@ -101,3 +102,4 @@ Il progetto è sviluppato da **Cotrox**. Il codice è distribuito con licenza
 [MIT](LICENSE). Per compilare o contribuire, leggi [CONTRIBUTING.md](CONTRIBUTING.md).
 Le licenze dei componenti esterni sono descritte in
 [THIRD-PARTY-NOTICES](THIRD-PARTY-NOTICES).
+Le istruzioni per la pubblicazione sono in [Microsoft Store](packaging/STORE.md).

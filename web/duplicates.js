@@ -67,7 +67,7 @@ function action(label, callback) {
 }
 
 async function post(path, body = {}) {
-  const response = await fetch(path, {
+  const response = await apiFetch(path, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),

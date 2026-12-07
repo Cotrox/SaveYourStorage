@@ -656,40 +656,6 @@
         </div>
       </section>
 
-      <!-- Creator & Support Section -->
-      <section class="section-card creator-card">
-        <div class="creator-flex">
-          <div class="creator-left">
-            <div class="creator-avatar">
-              <img src="/assets/cotrox-avatar.png" alt="Avatar di Cotrox" class="creator-avatar-img" onerror="this.style.display='none'">
-            </div>
-            <div class="creator-info">
-              <h4>Cotrox</h4>
-              <span class="creator-handle">@Cotrox</span>
-              <div class="creator-tags">
-                <span class="creator-tag creator-tag-developer">Developer</span>
-                <span class="creator-tag creator-tag-designer">Designer</span>
-              </div>
-
-            </div>
-          </div>
-          <div class="creator-right">
-            <div class="creator-support-links">
-              <a href="https://ko-fi.com/cotrox" target="_blank" rel="noopener noreferrer" class="btn-kofi-main"
-                id="btnKofiCard">
-                <span class="kofi-icon">☕</span>
-                <strong>Supporta su Ko-fi</strong>
-              </a>
-              <a href="https://www.paypal.com/paypalme/graficarulez" target="_blank" rel="noopener noreferrer" class="btn-paypal-main"
-                id="btnPaypalCard">
-                <span class="paypal-wallet">👛</span>
-                <strong>Dona su PayPal</strong>
-              </a>
-            </div>
-          </div>
-        </div>
-      </section>
-
       <!-- Bottom Floating Action Bar -->
       <footer class="fluent-bottom-bar">
         <div class="bar-summary">
@@ -779,9 +745,48 @@
         </dialog>
       </div>
 
+      <developer-support></developer-support>
+      <template id="developerSupportTemplate">
+      <section class="section-card creator-card" aria-label="Sviluppatore e donazioni">
+        <div class="creator-flex">
+          <div class="creator-left">
+            <div class="creator-avatar">
+              <img src="/assets/cotrox-avatar.png" alt="Avatar di Cotrox" class="creator-avatar-img">
+            </div>
+            <div class="creator-info">
+              <h4>Cotrox</h4>
+              <span class="creator-handle">@Cotrox</span>
+              <div class="creator-tags">
+                <span class="creator-tag creator-tag-developer">Developer</span>
+                <span class="creator-tag creator-tag-designer">Designer</span>
+              </div>
+              <a href="/privacy" target="_blank" rel="noopener">Informativa sulla privacy</a>
+
+            </div>
+          </div>
+          <div class="creator-right">
+            <div class="creator-support-links">
+              <a href="https://ko-fi.com/cotrox" target="_blank" rel="noopener noreferrer" class="btn-kofi-main"
+                id="btnKofiCard">
+                <span class="kofi-icon">☕</span>
+                <strong>Supporta su Ko-fi</strong>
+              </a>
+              <a href="https://www.paypal.com/paypalme/graficarulez" target="_blank" rel="noopener noreferrer" class="btn-paypal-main"
+                id="btnPaypalCard">
+                <span class="paypal-wallet">👛</span>
+                <strong>Dona su PayPal</strong>
+              </a>
+            </div>
+          </div>
+        </div>
+      </section>
+      </template>
+
     </main>
   </div>
 
+  <script src="session.js"></script>
+  <script src="developer-support.js"></script>
   <script src="app.js"></script>
   <script src="duplicates.js" type="module"></script>
 </body>

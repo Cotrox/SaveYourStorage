@@ -9,16 +9,10 @@ from collections import defaultdict
 from dataclasses import dataclass
 from pathlib import Path
 
-from scanner import IMAGE_EXTENSIONS, QUARANTINE_DIR_NAME, VIDEO_EXTENSIONS
+from scanner import IMAGE_EXTENSIONS, QUARANTINE_DIR_NAME, VIDEO_EXTENSIONS, is_link
 
 AUDIO_EXTENSIONS = {".mp3", ".wav", ".ogg", ".opus", ".m4a", ".aac", ".flac"}
 TEXT_EXTENSIONS = {".txt", ".md", ".csv", ".tsv", ".log", ".json", ".xml", ".ini", ".srt"}
-
-
-def is_link(info):
-    return stat.S_ISLNK(info.st_mode) or bool(
-        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
-    )
 
 
 def signature(info):

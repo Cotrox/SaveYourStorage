@@ -1,11 +1,12 @@
 SaveYourStorage uses FFmpeg and FFprobe as separate command-line processes.
 
 The standard SaveYourStorage release does not contain these binaries. Users
-can use a local installation or download the Windows GPL build from
-BtbN/FFmpeg-Builds through the app.
+can download the Windows x64 GPL build through the app. Source checkouts can
+also use a local installation of FFmpeg and FFprobe.
 
 FFmpeg includes components released under the LGPL or GPL, depending on
 the build configuration. For the Windows GPL build, consult the license
-and source information shipped by the binary provider:
-https://github.com/BtbN/FFmpeg-Builds
+and source information from the exact release used by the app:
+https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/tag/autobuild-2026-12-03-12-48
+https://github.com/FFmpeg/FFmpeg/tree/n8.1.4
 https://ffmpeg.org/legal.html

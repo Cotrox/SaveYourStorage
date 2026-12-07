@@ -1614,6 +1614,10 @@ body.winui-theme {
 }
 
 /* Creator & Support Card */
+developer-support {
+  display: block;
+}
+
 .creator-card {
   background: linear-gradient(135deg, rgba(35, 35, 45, 0.8) 0%, rgba(45, 30, 40, 0.4) 100%);
   border: 1px solid rgba(255, 94, 91, 0.2);

@@ -1,5 +1,7 @@
 param(
     [string]$Version,
+    [switch]$Store,
+    [string]$StoreConfig = (Join-Path $PSScriptRoot "store.local.psd1"),
     [string]$Publisher = "CN=SaveYourStorage",
     [string]$MakeAppx = "",
     [string]$SignTool = "",
@@ -10,10 +12,35 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $source = Join-Path $root "dist\SaveYourStorage"
 $workspace = Join-Path $root "build\msix"
-$output = Join-Path $root "dist\SaveYourStorage.msix"
+$packageName = if ($Store -and $Certificate) { "SaveYourStorage-Store-Test.msix" }
+    elseif ($Store) { "SaveYourStorage-Store.msix" }
+    else { "SaveYourStorage.msix" }
+$output = Join-Path $root "dist\$packageName"
+
+if ($Store) {
+    if (-not (Test-Path -LiteralPath $StoreConfig -PathType Leaf)) {
+        throw "Configura i dati effettivi di Partner Center in packaging\store.local.psd1. Vedi packaging\STORE.md."
+    }
+    $storeIdentity = Import-PowerShellDataFile -LiteralPath $StoreConfig
+    foreach ($field in @("PackageIdentityName", "Publisher", "PublisherDisplayName")) {
+        if ([string]::IsNullOrWhiteSpace($storeIdentity[$field])) { throw "Valore Partner Center mancante: $field." }
+    }
+    $Publisher = $storeIdentity.Publisher
+}
 
 if (-not (Test-Path -LiteralPath (Join-Path $source "SaveYourStorage.exe") -PathType Leaf)) {
     throw "Build non trovato. Esegui prima build_exe.bat."
+}
+$requiredPython = [version](Get-Content -LiteralPath (Join-Path $root ".python-version") -Raw).Trim()
+$runtimePath = Join-Path $source ("_internal\python{0}{1}.dll" -f $requiredPython.Major, $requiredPython.Minor)
+$runtime = Get-Item -LiteralPath $runtimePath -ErrorAction SilentlyContinue
+if (-not $runtime -or [version]$runtime.VersionInfo.ProductVersion -ne $requiredPython) {
+    throw "Ricompila l'eseguibile con Python $requiredPython prima di generare un MSIX."
+}
+foreach ($file in @("_internal\_tcl_data\init.tcl", "_internal\_tk_data\tk.tcl", "_internal\PRIVACY.md")) {
+    if (-not (Test-Path -LiteralPath (Join-Path $source $file) -PathType Leaf)) {
+        throw "File mancante dal pacchetto: $file. Ricompila prima l'eseguibile."
+    }
 }
 
 if (-not $Version) {
@@ -46,6 +73,10 @@ $manifestPath = Join-Path $workspace "AppxManifest.xml"
 [xml]$manifest = Get-Content -LiteralPath (Join-Path $PSScriptRoot "AppxManifest.xml") -Raw
 $manifest.Package.Identity.SetAttribute("Publisher", $Publisher)
 $manifest.Package.Identity.SetAttribute("Version", "$Version.0")
+if ($Store) {
+    $manifest.Package.Identity.SetAttribute("Name", $storeIdentity.PackageIdentityName)
+    $manifest.Package.Properties.GetElementsByTagName("PublisherDisplayName")[0].InnerText = $storeIdentity.PublisherDisplayName
+}
 $manifest.Save($manifestPath)
 
 $mapping = Join-Path $workspace "mapping.txt"
@@ -61,7 +92,7 @@ $lines = @(
 )
 Set-Content -LiteralPath $mapping -Value $lines -Encoding Unicode
 
-$msix = Join-Path $workspace "SaveYourStorage.msix"
+$msix = Join-Path $workspace $packageName
 $packLog = Join-Path $workspace "makeappx.log"
 & $MakeAppx pack /f $mapping /p $msix /o | Set-Content -LiteralPath $packLog
 if ($LASTEXITCODE -ne 0) {

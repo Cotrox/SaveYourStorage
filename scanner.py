@@ -8,6 +8,8 @@ Scans single files or entire folders to collect media metadata.
 import os
 import sys
 import json
+import math
+import stat
 import subprocess
 from pathlib import Path
 
@@ -22,6 +24,18 @@ IMAGE_EXTENSIONS = {
     ".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff",
     ".tif", ".heic", ".heif", ".gif", ".avif"
 }
+
+LOCAL_INPUT_OPTIONS = (
+    "-protocol_whitelist", "file",
+    "-format_whitelist", "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,flv,asf,mpegts,ogg,"
+    "image2,jpeg_pipe,png_pipe,webp_pipe,bmp_pipe,tiff_pipe,gif,avif,heif",
+)
+
+
+def is_link(info):
+    return stat.S_ISLNK(info.st_mode) or bool(
+        getattr(info, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_REPARSE_POINT
+    )
 
 def format_size(size_bytes: int) -> str:
     if size_bytes < 1024:
@@ -41,7 +55,7 @@ def format_duration(seconds: float) -> str:
     secs = int(seconds % 60)
     return f"{hrs:02d}:{mins:02d}:{secs:02d}"
 
-def get_media_probe(file_path: str, ffprobe_bin: str = "ffprobe") -> dict:
+def get_media_probe(file_path: str, ffprobe_bin: str = "ffprobe", *, strict=False) -> dict:
     """Uses ffprobe to inspect video/audio/image properties."""
     meta = {
         "duration": 0.0,
@@ -62,6 +76,8 @@ def get_media_probe(file_path: str, ffprobe_bin: str = "ffprobe") -> dict:
         "-print_format", "json",
         "-show_format",
         "-show_streams",
+        *LOCAL_INPUT_OPTIONS,
+        "-i",
         str(file_path)
     ]
     
@@ -76,15 +92,19 @@ def get_media_probe(file_path: str, ffprobe_bin: str = "ffprobe") -> dict:
             cmd,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             startupinfo=startupinfo,
             timeout=10
         )
+        if result.returncode != 0 and strict:
+            raise ValueError("FFprobe non riesce a leggere il file come contenuto multimediale supportato.")
         if result.returncode == 0:
             data = json.loads(result.stdout)
             format_info = data.get("format", {})
             try:
-                meta["duration"] = float(format_info.get("duration", 0))
+                duration = float(format_info.get("duration", 0))
+                meta["duration"] = duration if math.isfinite(duration) else 0.0
                 meta["duration_str"] = format_duration(meta["duration"])
             except (ValueError, TypeError):
                 pass
@@ -116,9 +136,9 @@ def get_media_probe(file_path: str, ffprobe_bin: str = "ffprobe") -> dict:
                     meta["has_audio"] = True
                     if meta["audio_codec"] == "None":
                         meta["audio_codec"] = s.get("codec_name", "unknown")
-    except Exception as e:
-        # Silently fail back to defaults if probe fails
-        pass
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        if strict:
+            raise ValueError(f"Impossibile rilevare i metadati: {exc}") from exc
 
     return meta
 
@@ -126,7 +146,7 @@ def scan_target(target_path: str, ffprobe_bin: str = "ffprobe", probe_meta: bool
     """
     Scans a file or folder and returns itemized metadata.
     """
-    p = Path(target_path)
+    p = Path(target_path).resolve()
     if not p.exists():
         raise FileNotFoundError(f"Percorso non trovato: {target_path}")
 
@@ -135,12 +155,16 @@ def scan_target(target_path: str, ffprobe_bin: str = "ffprobe", probe_meta: bool
 
     if is_dir:
         for root, directories, filenames in os.walk(p):
-            directories[:] = [name for name in directories if name.casefold() != QUARANTINE_DIR_NAME.casefold()]
+            directories[:] = [name for name in directories
+                              if name.casefold() not in {QUARANTINE_DIR_NAME.casefold(), "saveyourstorage_output"}
+                              and not is_link((Path(root) / name).lstat())]
             for fname in filenames:
                 fp = Path(root) / fname
                 ext = fp.suffix.lower()
-                if ext in VIDEO_EXTENSIONS or ext in IMAGE_EXTENSIONS:
-                    files.append(fp)
+                if ext in VIDEO_EXTENSIONS | IMAGE_EXTENSIONS:
+                    info = fp.lstat()
+                    if stat.S_ISREG(info.st_mode) and not is_link(info):
+                        files.append(fp)
     else:
         ext = p.suffix.lower()
         if ext in VIDEO_EXTENSIONS or ext in IMAGE_EXTENSIONS:
@@ -152,8 +176,7 @@ def scan_target(target_path: str, ffprobe_bin: str = "ffprobe", probe_meta: bool
     total_raw_bytes = 0
 
     for idx, f in enumerate(files):
-        stat = f.stat()
-        size_bytes = stat.st_size
+        size_bytes = f.stat().st_size
         total_raw_bytes += size_bytes
         ext = f.suffix.lower()
         is_video = ext in VIDEO_EXTENSIONS

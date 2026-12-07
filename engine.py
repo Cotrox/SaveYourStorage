@@ -9,14 +9,58 @@ import os
 import sys
 import re
 import shutil
+import tempfile
 import threading
 import subprocess
+from collections import deque
 from pathlib import Path
 from typing import Callable, Optional
 
-# File extensions
-VIDEO_EXTS = {".mp4", ".mov", ".mkv", ".avi", ".webm", ".flv", ".wmv", ".m4v", ".ts", ".3gp"}
-IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp", ".tiff", ".tif", ".heic", ".heif", ".gif", ".avif"}
+from components import ARCHIVE_SHA256, COMPONENTS_DIR
+from scanner import LOCAL_INPUT_OPTIONS, VIDEO_EXTENSIONS, IMAGE_EXTENSIONS, get_media_probe
+
+OUTPUT_FORMATS = {"original", "mp4", "mov", "mkv", "webm", "avi", "gif", "webp", "jpg", "png", "avif"}
+ASPECT_MODES = {"original", "9:16", "16:9", "1:1", "4:5", "custom"}
+
+
+def validate_options(options):
+    if not isinstance(options, dict):
+        raise ValueError("Impostazioni di conversione non valide.")
+    choices = {
+        "format": ("original", OUTPUT_FORMATS),
+        "aspect_mode": ("original", ASPECT_MODES),
+        "audio_mode": ("keep_speed", {"keep_speed", "remove_audio", "keep_normal"}),
+        "codec": ("auto", {"auto", "h264", "h265", "vp9"}),
+        "quality_preset": ("balanced", {"balanced", "visually_lossless", "high_compression", "lossless", "custom"}),
+        "scale_mode": ("original", {"original", "720p", "1080p", "25%", "50%", "75%", "upscale_2x"}),
+        "aspect_fit": ("crop_fill", {"crop_fill", "black_pad"}),
+    }
+    numbers = {
+        "speed": (1, 0.125, 64), "custom_crf": (26, 0, 63), "crop_offset": (50, 0, 100),
+        "custom_crop_w": (100, 10, 100), "custom_crop_h": (100, 10, 100),
+        "custom_crop_x": (0, 0, 90), "custom_crop_y": (0, 0, 90),
+        "trim_start": (0, 0, 10**9), "trim_end": (0, 0, 10**9),
+    }
+    for key, (default, allowed) in choices.items():
+        option = options.get(key, default)
+        if not isinstance(option, str) or option not in allowed:
+            raise ValueError(f"Opzione non valida: {key}.")
+    for key, (default, minimum, maximum) in numbers.items():
+        if not valid_number(options.get(key, default), minimum, maximum):
+            raise ValueError(f"Valore non valido: {key}.")
+    if type(options.get("trim_enabled", False)) is not bool:
+        raise ValueError("Stato del ritaglio non valido.")
+    ranges = options.get("normal_speed_ranges", [])
+    if not isinstance(ranges, list) or len(ranges) > 250 or any(
+        not isinstance(span, dict) or not valid_number(span.get("start"), 0, 10**9)
+        or not valid_number(span.get("end"), 0, 10**9)
+        for span in ranges
+    ):
+        raise ValueError("Intervalli di velocità non validi.")
+
+
+def valid_number(value, minimum, maximum):
+    return type(value) in (int, float) and minimum <= value <= maximum
 
 def build_atempo_filter(speed: float) -> str:
     """
@@ -44,77 +88,37 @@ class MediaEngine:
         self.ffprobe_bin = ffprobe_bin
         self.active_process = None
         self.cancel_requested = False
+        self.process_lock = threading.Lock()
 
     def locate_binaries(self):
-        """Finds FFmpeg and FFprobe from managed, bundled, or system locations."""
-        filename = lambda name: name + (".exe" if os.name == "nt" else "")
-        managed_dir = Path(os.environ.get("LOCALAPPDATA", Path.home())) / "SaveYourStorage" / "components"
-        
-        # If components have been explicitly uninstalled/deactivated by user
-        flag_file = managed_dir / "uninstalled.flag"
-        if flag_file.exists():
-            self.ffmpeg_bin = ""
-            self.ffprobe_bin = ""
-            return {
-                "ffmpeg": "",
-                "ffprobe": "",
-                "ffmpeg_available": False,
-                "ffprobe_available": False,
-                "available": False,
-                "uninstalled": True
-            }
+        managed = COMPONENTS_DIR / ARCHIVE_SHA256
+        disabled = (COMPONENTS_DIR / "uninstalled.flag").is_file()
+        paths = {}
+        for name in ("ffmpeg", "ffprobe"):
+            candidate = managed / f"{name}.exe"
+            path = ""
+            if not disabled:
+                if candidate.is_file():
+                    path = str(candidate)
+                elif not getattr(sys, "frozen", False):
+                    filename = f"{name}.exe" if os.name == "nt" else name
+                    local = Path(__file__).resolve().parent / "bin" / filename
+                    system = str(local) if local.is_file() else shutil.which(name)
+                    if system:
+                        path = str(Path(system).resolve())
+            paths[name] = path
 
-        if getattr(sys, 'frozen', False):
-            base_dir = Path(getattr(sys, '_MEIPASS', Path(sys.executable).parent))
-            exe_dir = Path(sys.executable).resolve().parent
-            locations = (
-                managed_dir,
-                base_dir / "bin",
-                exe_dir / "bin",
-                exe_dir / "_internal" / "bin",
-                Path(__file__).resolve().parent / "bin"
-            )
-        else:
-            base_dir = Path(__file__).resolve().parent
-            locations = (managed_dir, base_dir / "bin")
-
-        for directory in locations:
-            candidate = directory / filename("ffmpeg")
-            if candidate.exists():
-                self.ffmpeg_bin = str(candidate)
-                break
-        else:
-            self.ffmpeg_bin = shutil.which("ffmpeg") or "ffmpeg"
-
-        for directory in locations:
-            candidate = directory / filename("ffprobe")
-            if candidate.exists():
-                self.ffprobe_bin = str(candidate)
-                break
-        else:
-            self.ffprobe_bin = shutil.which("ffprobe") or "ffprobe"
-
-        ffmpeg_ok = bool((Path(self.ffmpeg_bin).is_file()) or (self.ffmpeg_bin != "ffmpeg" and shutil.which(self.ffmpeg_bin)))
-        ffprobe_ok = bool((Path(self.ffprobe_bin).is_file()) or (self.ffprobe_bin != "ffprobe" and shutil.which(self.ffprobe_bin)))
-
-        return {
-            "ffmpeg": self.ffmpeg_bin if ffmpeg_ok else "",
-            "ffprobe": self.ffprobe_bin if ffprobe_ok else "",
-            "ffmpeg_available": ffmpeg_ok,
-            "ffprobe_available": ffprobe_ok,
-            "available": bool(ffmpeg_ok and ffprobe_ok),
-            "uninstalled": False
-        }
+        self.ffmpeg_bin = paths["ffmpeg"]
+        self.ffprobe_bin = paths["ffprobe"]
+        return {**paths, "available": all(paths.values()), "uninstalled": disabled}
 
     def cancel(self):
-        self.cancel_requested = True
-        if self.active_process:
-            try:
-                self.active_process.terminate()
-            except Exception:
+        with self.process_lock:
+            self.cancel_requested = True
+            if self.active_process:
                 try:
-                    self.active_process.kill()
-                except Exception:
+                    self.active_process.terminate()
+                except OSError:
                     pass
 
     def process_item(
@@ -141,16 +145,20 @@ class MediaEngine:
             "normal_speed_ranges": [{"start": float, "end": float}]
         }
         """
-        self.cancel_requested = False
         input_path = Path(item["path"])
-        if not input_path.exists():
+        if (not input_path.is_absolute() or input_path.resolve(strict=True) != input_path
+                or not input_path.is_file() or input_path.suffix.lower() not in VIDEO_EXTENSIONS | IMAGE_EXTENSIONS):
             raise FileNotFoundError(f"Input file non trovato: {input_path}")
 
         out_dir_path = Path(output_dir)
+        if out_dir_path.resolve() != out_dir_path:
+            raise OSError("La cartella di destinazione è cambiata.")
         out_dir_path.mkdir(parents=True, exist_ok=True)
 
         is_video = item.get("type") == "video"
         is_image = item.get("type") == "image"
+        if is_video:
+            item = {**item, **get_media_probe(str(input_path), self.ffprobe_bin, strict=True)}
 
         target_ext = options.get("format", "original").lower()
         if target_ext == "original" or not target_ext:
@@ -188,7 +196,7 @@ class MediaEngine:
             out_file_path = out_dir_path / out_filename
             counter += 1
 
-        cmd = [self.ffmpeg_bin, "-y", "-nostats", "-loglevel", "warning"]
+        cmd = [self.ffmpeg_bin, "-n", "-nostdin", "-nostats", "-loglevel", "warning"]
 
         # Trimming start (fast seek input)
         trim_enabled = is_video and options.get("trim_enabled", False)
@@ -232,7 +240,7 @@ class MediaEngine:
         if trim_enabled and trim_start > 0:
             cmd.extend(["-ss", f"{trim_start:.3f}"])
 
-        cmd.extend(["-i", str(input_path)])
+        cmd.extend([*LOCAL_INPUT_OPTIONS, "-i", str(input_path)])
 
         if trim_enabled and trim_end > trim_start:
             cmd.extend(["-t", f"{trim_end - trim_start:.3f}"])
@@ -460,70 +468,18 @@ class MediaEngine:
                 q_val = "2" if quality_preset in ["lossless", "visually_lossless"] else "4"
                 cmd.extend(["-q:v", q_val])
 
-        # Report progress through pipe
-        cmd.extend(["-progress", "pipe:1", str(out_file_path)])
-
-        startupinfo = None
-        if os.name == 'nt':
-            startupinfo = subprocess.STARTUPINFO()
-            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-            startupinfo.wShowWindow = subprocess.SW_HIDE
-
-        process = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            text=True,
-            bufsize=1,
-            startupinfo=startupinfo
-        )
-        self.active_process = process
-
-        stderr_lines = []
-        def drain_stderr(pipe):
-            try:
-                for l in pipe:
-                    stderr_lines.append(l)
-            except Exception:
-                pass
-
-        stderr_thread = threading.Thread(target=drain_stderr, args=(process.stderr,), daemon=True)
-        stderr_thread.start()
-
-        time_pattern = re.compile(r"out_time_ms=(\d+)")
-
-        try:
-            for line in process.stdout:
-                if self.cancel_requested:
-                    process.terminate()
-                    break
-                line = line.strip()
-                match = time_pattern.search(line)
-                if match and effective_duration > 0 and progress_callback:
-                    out_ms = int(match.group(1))
-                    out_sec = out_ms / 1_000_000.0
-                    pct = min(99.0, max(0.0, (out_sec / effective_duration) * 100.0))
-                    progress_callback(pct, f"Elaborazione: {pct:.1f}%")
-
-            process.wait()
-            stderr_thread.join(timeout=1.0)
-        except Exception as e:
-            if not self.cancel_requested:
-                raise e
-        finally:
-            self.active_process = None
-
-        if self.cancel_requested:
-            if out_file_path.exists():
-                try:
-                    out_file_path.unlink()
-                except Exception:
-                    pass
-            raise InterruptedError("Operazione interrotta dall'utente.")
-
-        if process.returncode != 0:
-            err_msg = "".join(stderr_lines)[-500:]
-            raise RuntimeError(f"FFmpeg error ({process.returncode}): {err_msg}")
+        # Keep incomplete conversions away from their final path. Publishing
+        # on Windows is a rename that refuses to overwrite an existing file.
+        with tempfile.TemporaryDirectory(prefix=".sys-", dir=out_dir_path) as staging:
+            finished = Path(staging) / out_filename
+            cmd.extend(["-progress", "pipe:1", str(finished)])
+            self.run_encoder(cmd, effective_duration, progress_callback)
+            if out_dir_path.resolve() != out_dir_path:
+                raise OSError("La cartella di destinazione è cambiata.")
+            if os.name == "nt":
+                finished.rename(out_file_path)
+            else:
+                os.link(finished, out_file_path)
 
         # Gather output stats
         out_stat = out_file_path.stat()
@@ -542,3 +498,46 @@ class MediaEngine:
             "saved_bytes": saved_bytes,
             "saved_percentage": round(saved_pct, 1)
         }
+
+    def run_encoder(self, command, duration, progress_callback):
+        startupinfo = None
+        if os.name == "nt":
+            startupinfo = subprocess.STARTUPINFO()
+            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
+            startupinfo.wShowWindow = subprocess.SW_HIDE
+
+        with self.process_lock:
+            if self.cancel_requested:
+                raise InterruptedError("Operazione interrotta dall'utente.")
+            process = subprocess.Popen(
+                command, stdout=subprocess.PIPE, stderr=subprocess.PIPE, encoding="utf-8",
+                errors="replace", bufsize=1, startupinfo=startupinfo,
+            )
+            self.active_process = process
+
+        errors = deque(maxlen=50)
+        drain = threading.Thread(target=errors.extend, args=(process.stderr,), daemon=True)
+        drain.start()
+        time_pattern = re.compile(r"out_time_ms=(\d+)")
+        try:
+            for line in process.stdout:
+                match = time_pattern.search(line)
+                if match and duration > 0 and progress_callback:
+                    seconds = int(match.group(1)) / 1_000_000.0
+                    percent = min(99.0, max(0.0, seconds / duration * 100.0))
+                    progress_callback(percent, f"Elaborazione: {percent:.1f}%")
+            process.wait()
+        finally:
+            if process.poll() is None:
+                process.kill()
+                process.wait()
+            drain.join()
+            process.stdout.close()
+            process.stderr.close()
+            with self.process_lock:
+                self.active_process = None
+
+        if self.cancel_requested:
+            raise InterruptedError("Operazione interrotta dall'utente.")
+        if process.returncode:
+            raise RuntimeError(f"FFmpeg error ({process.returncode}): {''.join(errors)[-500:]}")

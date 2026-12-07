@@ -10,7 +10,7 @@
             ProcessorArchitecture="x64" />
   <Properties>
     <DisplayName>SaveYourStorage</DisplayName>
-    <PublisherDisplayName>Giuseppe Antonino Cotroneo</PublisherDisplayName>
+    <PublisherDisplayName>Cotrox</PublisherDisplayName>
     <Description>Ottimizzazione media e gestione duplicati.</Description>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>

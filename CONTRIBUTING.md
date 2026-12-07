@@ -1,13 +1,13 @@
 ﻿# Contribuire a SaveYourStorage
 
-Installa Python 3.13 con Tcl/Tk e avvia il progetto con `.\start.bat`.
+Installa la versione x64 indicata in [`.python-version`](.python-version) con Tcl/Tk e avvia il progetto con `.\start.bat`.
 Per generare i tre file di distribuzione usa PowerShell e il Windows SDK.
 
 ```powershell
 python -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r requirements.txt
 $env:SYS_BUILD_PYTHON = (Resolve-Path .\.venv\Scripts\python.exe).Path
-.\build_windows.ps1
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\build_windows.ps1
 ```
 
 Lo script trova `makeappx.exe` nel Windows SDK. Puoi indicarlo con `-MakeAppx`.
@@ -35,15 +35,15 @@ una build PyInstaller già pronta.
 
 ## Distribuzione
 
-Un tag come `v1.0.0` genera una release con il pacchetto MSIX, l'eseguibile
-portabile e il setup. Un avvio manuale del workflow genera i tre file tra
-gli artefatti di GitHub Actions. I pacchetti usano la versione in `VERSION`.
-FFmpeg e FFprobe vengono installati sul PC dell'utente dopo il suo consenso,
-oppure rilevati se già disponibili.
+Un tag come `v1.0.0` pubblica l'eseguibile portabile e il setup. Il workflow
+conserva anche un MSIX di prova tra gli artefatti di GitHub Actions. I pacchetti
+usano la versione in `VERSION`.
+FFmpeg e FFprobe vengono scaricati in una versione verificata dopo il consenso
+dell'utente. L'avvio dal sorgente rileva anche i binari locali o nel `PATH`.
 
-La build genera un MSIX senza firma se non riceve un certificato. Per firmarlo
-passa `-Publisher` con il soggetto del certificato e `-Certificate` con il
-percorso del file PFX. Conserva certificati e chiavi fuori dal repository.
+Per il pacchetto destinato a Partner Center usa [le istruzioni Microsoft Store](packaging/STORE.md).
+Conserva i dati di Partner Center in `packaging/store.local.psd1` e i certificati,
+le chiavi e gli appunti nelle posizioni escluse da Git.
 
 Usa file di prova sintetici o redistribuibili e verifica che gli originali
 restino intatti dopo l'elaborazione.

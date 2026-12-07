@@ -208,7 +208,7 @@ function renderComponentStatus(data) {
   const isInstalling = Boolean(data.installer && data.installer.is_installing);
   elements.btnUninstallComponents.disabled = !componentsAvailable || isInstalling;
   elements.btnInstallComponents.disabled = isInstalling;
-  elements.btnInstallComponents.textContent = componentsAvailable ? "Reinstalla / Aggiorna componenti" : "Installa componenti ora";
+  elements.btnInstallComponents.textContent = componentsAvailable ? "Configura componenti verificati" : "Installa componenti ora";
 
   // Onboarding Modal
   if (elements.onboardingFfmpegStatus) {
@@ -231,8 +231,12 @@ function renderComponentStatus(data) {
 
 async function refreshComponentStatus(isInitial = false) {
   try {
-    const response = await fetch("/api/system-info");
+    const response = await apiFetch("/api/system-info");
     const data = await response.json();
+    if (!response.ok) {
+      if (isInitial) alert(data.error);
+      return;
+    }
     renderComponentStatus(data);
 
     if (isInitial && !componentsAvailable) {
@@ -266,7 +270,7 @@ function startInstallPoll(mode = "settings") {
 
   installPollTimer = setInterval(async () => {
     try {
-      const res = await fetch("/api/install-status");
+      const res = await apiFetch("/api/install-status");
       const data = await res.json();
       const inst = data.installer || {};
 
@@ -313,11 +317,12 @@ function startInstallPoll(mode = "settings") {
 
 async function triggerInstall(mode = "settings") {
   try {
-    const res = await fetch("/api/install-components", {
+    const res = await apiFetch("/api/install-components", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({})
     });
+    if (!res.ok) throw new Error((await res.json()).error || "Installazione non riuscita.");
     startInstallPoll(mode);
   } catch (err) {
     alert("Errore avvio installazione: " + err.message);
@@ -339,7 +344,7 @@ async function triggerUninstall() {
   elements.btnInstallComponents.disabled = true;
 
   try {
-    const res = await fetch("/api/uninstall-components", { method: "POST" });
+    const res = await apiFetch("/api/uninstall-components", { method: "POST" });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Operazione non riuscita");
     renderComponentStatus(data.components);
@@ -405,6 +410,7 @@ elements.btnInstallFromMissing.addEventListener("click", () => {
 });
 
 refreshComponentStatus(true);
+setInterval(refreshComponentStatus, 30_000);
 
 // Formatting utilities
 function formatSeconds(secs) {
@@ -437,7 +443,7 @@ function formatBytes(bytes) {
 // Native Pickers
 elements.btnPickFile.addEventListener("click", async () => {
   try {
-    const res = await fetch("/api/browse-file", { method: "POST" });
+    const res = await apiFetch("/api/browse-file", { method: "POST" });
     const data = await res.json();
     if (data.selected && data.data) {
       handleScannedData(data.data);
@@ -449,7 +455,7 @@ elements.btnPickFile.addEventListener("click", async () => {
 
 elements.btnPickFolder.addEventListener("click", async () => {
   try {
-    const res = await fetch("/api/browse-folder", { method: "POST" });
+    const res = await apiFetch("/api/browse-folder", { method: "POST" });
     const data = await res.json();
     if (data.selected && data.data) {
       handleScannedData(data.data);
@@ -461,7 +467,7 @@ elements.btnPickFolder.addEventListener("click", async () => {
 
 elements.btnBrowseOutput.addEventListener("click", async () => {
   try {
-    const res = await fetch("/api/browse-output-folder", {
+    const res = await apiFetch("/api/browse-output-folder", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ initial_dir: state.outputDir })
@@ -479,7 +485,7 @@ elements.btnBrowseOutput.addEventListener("click", async () => {
 elements.btnOpenOutput.addEventListener("click", async () => {
   if (!state.outputDir) return;
   try {
-    await fetch("/api/open-folder", {
+    await apiFetch("/api/open-folder", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ path: state.outputDir })
@@ -525,9 +531,7 @@ function handleScannedData(data) {
   }
 
   // Set default output dir
-  const firstPath = state.items[0].path;
-  const parentFolder = firstPath.substring(0, Math.max(firstPath.lastIndexOf("/"), firstPath.lastIndexOf("\\")));
-  state.outputDir = parentFolder + "\\SaveYourStorage_Output";
+  state.outputDir = data.output_dir;
   elements.outputFolderPath.value = state.outputDir;
 
   // Show Loaded Banner
@@ -567,7 +571,7 @@ function setupSingleVideoTrimmer(item) {
   elements.videoTrimmerSection.style.display = "flex";
   state.options.trim_enabled = true;
 
-  const streamUrl = `/media-preview?path=${encodeURIComponent(item.path)}`;
+  const streamUrl = `/media-preview?id=${encodeURIComponent(item.id)}`;
   elements.previewPlayer.src = streamUrl;
 
   elements.playerResolution.textContent = item.resolution !== "Unknown" ? item.resolution : "";
@@ -804,21 +808,6 @@ document.addEventListener("keydown", (e) => {
   }
 });
 
-// Ko-Fi Handlers
-["btnKofiHeader", "btnKofiCard"].forEach(id => {
-  const btn = document.getElementById(id);
-  if (btn) {
-    btn.addEventListener("click", async (e) => {
-      // In Edge App Mode or desktop window, notify backend to launch system browser directly
-      try {
-        await fetch("/api/open-kofi", { method: "POST" });
-      } catch (err) {
-        // Fallback to standard href navigation
-      }
-    });
-  }
-});
-
 // Render Batch Queue
 function renderQueueTable() {
   elements.queueItemCount.textContent = state.items.length;
@@ -1042,13 +1031,12 @@ elements.btnStartProcess.addEventListener("click", async () => {
   elements.progressCard.style.display = "flex";
 
   const payload = {
-    items: state.items,
-    output_dir: elements.outputFolderPath.value || state.outputDir,
+    item_ids: state.items.map(item => item.id),
     options: state.options
   };
 
   try {
-    const res = await fetch("/api/process", {
+    const res = await apiFetch("/api/process", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
@@ -1070,7 +1058,7 @@ elements.btnStartProcess.addEventListener("click", async () => {
 // Cancel Processing
 elements.btnCancelProcess.addEventListener("click", async () => {
   try {
-    await fetch("/api/cancel", { method: "POST" });
+    await apiFetch("/api/cancel", { method: "POST" });
   } catch (err) {
     console.error("Cancel error:", err);
   }
@@ -1081,7 +1069,7 @@ function startPollingProgress() {
 
   state.pollTimer = setInterval(async () => {
     try {
-      const res = await fetch("/api/status");
+      const res = await apiFetch("/api/status");
       const status = await res.json();
 
       // Update progress bar & text
@@ -1105,7 +1093,10 @@ function startPollingProgress() {
             } else if (it.status === "done") {
               statusCell.innerHTML = `<span class="badge badge-success">✓ Completato</span>`;
               const isReduction = it.saved_bytes >= 0;
-              savingsCell.innerHTML = `<strong class="${isReduction ? 'text-success' : 'text-accent'}">${isReduction ? '-' : '+'}${it.saved_percentage}% (${formatBytes(Math.abs(it.saved_bytes))})</strong>`;
+              const savings = document.createElement("strong");
+              savings.className = isReduction ? "text-success" : "text-accent";
+              savings.textContent = `${isReduction ? '-' : '+'}${it.saved_percentage}% (${formatBytes(Math.abs(it.saved_bytes))})`;
+              savingsCell.replaceChildren(savings);
             } else if (it.status === "error") {
               statusCell.innerHTML = `<span class="badge" style="color:var(--color-danger)">✕ Errore</span>`;
             }
@@ -1141,7 +1132,7 @@ function stopProcessingUI() {
 
 async function loadStartupFile() {
   try {
-    const response = await fetch("/api/startup-file");
+    const response = await apiFetch("/api/startup-file");
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "Impossibile aprire il file.");
     if (data.items && !state.selectedPath) handleScannedData(data);
