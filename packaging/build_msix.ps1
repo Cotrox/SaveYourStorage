@@ -10,20 +10,23 @@ param(
 
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
-$source = Join-Path $root "dist\SaveYourStorage"
+$source = Join-Path $root "build\staging\SaveYourStorage"
 $workspace = Join-Path $root "build\msix"
-$packageName = if ($Store -and $Certificate) { "SaveYourStorage-Store-Test.msix" }
-    elseif ($Store) { "SaveYourStorage-Store.msix" }
-    else { "SaveYourStorage.msix" }
-$output = Join-Path $root "dist\$packageName"
+$packageName = "SaveYourStorage.msix"
+$outputFolder = if ($Store -and $Certificate) { "Store-Test" }
+    elseif ($Store) { "Store" }
+    else { "Local" }
+$outputDir = Join-Path $root "dist\$outputFolder"
 
 if ($Store) {
     if (-not (Test-Path -LiteralPath $StoreConfig -PathType Leaf)) {
         throw "Configura i dati effettivi di Partner Center in packaging\store.local.psd1. Vedi packaging\STORE.md."
     }
     $storeIdentity = Import-PowerShellDataFile -LiteralPath $StoreConfig
-    foreach ($field in @("PackageIdentityName", "Publisher", "PublisherDisplayName")) {
-        if ([string]::IsNullOrWhiteSpace($storeIdentity[$field])) { throw "Valore Partner Center mancante: $field." }
+    foreach ($field in @("PackageIdentityName", "Publisher", "PublisherDisplayName", "DisplayName")) {
+        if ([string]::IsNullOrWhiteSpace($storeIdentity[$field])) {
+            throw "Valore Partner Center mancante in ${StoreConfig}: $field. Vedi packaging\STORE.md."
+        }
     }
     $Publisher = $storeIdentity.Publisher
 }
@@ -76,6 +79,8 @@ $manifest.Package.Identity.SetAttribute("Version", "$Version.0")
 if ($Store) {
     $manifest.Package.Identity.SetAttribute("Name", $storeIdentity.PackageIdentityName)
     $manifest.Package.Properties.GetElementsByTagName("PublisherDisplayName")[0].InnerText = $storeIdentity.PublisherDisplayName
+    $manifest.Package.Properties.GetElementsByTagName("DisplayName")[0].InnerText = $storeIdentity.DisplayName
+    $manifest.Package.Applications.Application.VisualElements.SetAttribute("DisplayName", $storeIdentity.DisplayName)
 }
 $manifest.Save($manifestPath)
 
@@ -112,5 +117,7 @@ if ($Certificate) {
     if ($LASTEXITCODE -ne 0) { throw "Firma MSIX fallita." }
 }
 
+New-Item -ItemType Directory -Path $outputDir -Force | Out-Null
+$output = Join-Path $outputDir $packageName
 Move-Item -LiteralPath $msix -Destination $output -Force
 Write-Host "MSIX creato: $output"

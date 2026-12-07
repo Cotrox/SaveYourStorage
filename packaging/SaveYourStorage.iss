@@ -14,8 +14,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.17763
 UninstallDisplayIcon={app}\SaveYourStorage.exe
-OutputDir=..\dist
-OutputBaseFilename=SaveYourStorage-Setup
+OutputDir=..\dist\Setup
+OutputBaseFilename=SaveYourStorage
 SetupIconFile=..\assets\icon.ico
 WizardStyle=modern
 Compression=lzma2
@@ -26,7 +26,7 @@ Name: "italian"; MessagesFile: "compiler:Languages\Italian.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Files]
-Source: "..\dist\SaveYourStorage\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "..\build\staging\SaveYourStorage\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autoprograms}\SaveYourStorage"; Filename: "{app}\SaveYourStorage.exe"; WorkingDir: "{app}"

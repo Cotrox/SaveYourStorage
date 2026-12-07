@@ -2,6 +2,8 @@
 
 Installa la versione x64 indicata in [`.python-version`](.python-version) con Tcl/Tk e avvia il progetto con `.\start.bat`.
 Per generare i tre file di distribuzione usa PowerShell e il Windows SDK.
+Prima della build configura l'identità di Partner Center in
+`packaging/store.local.psd1` seguendo la [guida Microsoft Store](packaging/STORE.md).
 
 ```powershell
 python -m venv .venv
@@ -14,11 +16,13 @@ Lo script trova `makeappx.exe` nel Windows SDK. Puoi indicarlo con `-MakeAppx`.
 Usa il compilatore Inno Setup già disponibile o scarica una copia verificata
 in `build\inno-setup`. Puoi anche indicare il compilatore con `-InnoSetup`.
 
-La build genera `SaveYourStorage.msix`, `SaveYourStorage-Standalone.exe` e
-`SaveYourStorage-Setup.exe` in `dist\`. La cartella `dist\SaveYourStorage\`
-contiene i file usati per comporre i due installer. Con
-`.\build_windows.ps1 -PackageOnly` puoi generare i pacchetti partendo da
-una build PyInstaller già pronta.
+La build genera `dist\Setup\SaveYourStorage.exe` (installer),
+`dist\Portable\SaveYourStorage.exe` (portabile) e
+`dist\Store\SaveYourStorage.msix` (Microsoft Store). I file intermedi di
+PyInstaller si trovano in `build\staging\`. Con
+`.\build_windows.ps1 -PackageOnly` puoi riutilizzare una build PyInstaller
+già pronta. Per una build di prova senza identità Partner Center, usa
+`-LocalMsix`. L'MSIX di prova viene salvato in `dist\Local\SaveYourStorage.msix`.
 
 ## Struttura
 
@@ -31,13 +35,16 @@ una build PyInstaller già pronta.
 | `web/` e `assets/` | Interfaccia e risorse grafiche |
 | `scripts/` | Generazione delle icone e download manuale per sviluppo |
 | `packaging/` | Configurazione PyInstaller, MSIX e setup Windows |
-| `.github/workflows/` | Build e distribuzione della versione portabile |
+| `.github/workflows/` | Build e distribuzione Windows |
 
 ## Distribuzione
 
-Un tag come `v1.0.0` pubblica l'eseguibile portabile e il setup. Il workflow
-conserva anche un MSIX di prova tra gli artefatti di GitHub Actions. I pacchetti
-usano la versione in `VERSION`.
+Per la build su GitHub Actions, imposta il segreto del repository
+`STORE_CONFIG` con il contenuto di `packaging/store.local.psd1`. Il workflow
+conserva i tre file di distribuzione, con le rispettive cartelle, nell'artefatto
+`SaveYourStorage-win-x64`. Un tag come `v1.0.0` pubblica anche
+`SaveYourStorage-Standalone.exe` e `SaveYourStorage-Setup.exe` su GitHub Releases.
+I pacchetti usano la versione in `VERSION`.
 FFmpeg e FFprobe vengono scaricati in una versione verificata dopo il consenso
 dell'utente. L'avvio dal sorgente rileva anche i binari locali o nel `PATH`.
 

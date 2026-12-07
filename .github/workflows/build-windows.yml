@@ -26,15 +26,22 @@ jobs:
         run: python -m unittest discover -s tests -v
 
       - name: Build portable app and installers
-        run: .\build_windows.ps1
+        env:
+          STORE_CONFIG: ${{ secrets.STORE_CONFIG }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:STORE_CONFIG)) {
+            throw "Configure the STORE_CONFIG repository secret with the Partner Center identity."
+          }
+          Set-Content -LiteralPath packaging/store.local.psd1 -Value $env:STORE_CONFIG -Encoding utf8
+          .\build_windows.ps1
 
       - uses: actions/upload-artifact@v4
         with:
           name: SaveYourStorage-win-x64
           path: |
-            dist/SaveYourStorage.msix
-            dist/SaveYourStorage-Standalone.exe
-            dist/SaveYourStorage-Setup.exe
+            dist/Store/SaveYourStorage.msix
+            dist/Portable/SaveYourStorage.exe
+            dist/Setup/SaveYourStorage.exe
           if-no-files-found: error
 
   release:
@@ -47,11 +54,18 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           name: SaveYourStorage-win-x64
+          path: release
+
+      - name: Prepare Windows release assets
+        working-directory: release
+        run: |
+          cp Setup/SaveYourStorage.exe SaveYourStorage-Setup.exe
+          cp Portable/SaveYourStorage.exe SaveYourStorage-Standalone.exe
 
       - uses: softprops/action-gh-release@v2
         with:
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
-            SaveYourStorage-Standalone.exe
-            SaveYourStorage-Setup.exe
+            release/SaveYourStorage-Standalone.exe
+            release/SaveYourStorage-Setup.exe

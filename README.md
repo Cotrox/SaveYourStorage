@@ -11,13 +11,16 @@ e dialoga con un server in ascolto solo su `127.0.0.1`.
 
 ## Installazione su Windows
 
-### Download per Windows x64
+### Pacchetti per Windows x64
 
 | File | Come si usa |
 | --- | --- |
-| `SaveYourStorage-Setup.exe` | Installa per l'utente corrente, aggiunge il collegamento al menu Start e consente la rimozione da **Impostazioni → App installate**. |
-| `SaveYourStorage-Standalone.exe` | Avvia l'app direttamente. Contiene il runtime e le risorse dell'app in un unico file. |
-| `SaveYourStorage.msix` | Pacchetto per Microsoft Store o App Installer. Per installarlo direttamente serve una firma attendibile. |
+| `Setup/SaveYourStorage.exe` | Installa per l'utente corrente, aggiunge il collegamento al menu Start e consente la rimozione da **Impostazioni → App installate**. |
+| `Portable/SaveYourStorage.exe` | Avvia l'app direttamente. Contiene il runtime e le risorse dell'app in un unico file. |
+| `Store/SaveYourStorage.msix` | Pacchetto da caricare in Partner Center per Microsoft Store. |
+
+Su GitHub Releases, l'installer si chiama `SaveYourStorage-Setup.exe` e
+l'eseguibile portabile `SaveYourStorage-Standalone.exe`.
 
 L'ottimizzazione richiede FFmpeg e FFprobe. L'app propone una versione precisa
 dei componenti e verifica lo SHA-256 prima di installarli in
@@ -76,10 +79,12 @@ l'[informativa sulla privacy](PRIVACY.md).
 Dalla cartella che contiene il file portabile, apri PowerShell ed esegui:
 
 ```powershell
-Start-Process -FilePath .\SaveYourStorage-Standalone.exe -ArgumentList '--install-context-menu' -Wait
+Start-Process -FilePath .\SaveYourStorage.exe -ArgumentList '--install-context-menu' -Wait
 ```
 
-Se usi la versione installata, passa lo stesso argomento al file
+Se scarichi il portabile da GitHub Releases, usa il nome
+`SaveYourStorage-Standalone.exe` nel comando. Se usi la versione installata,
+passa lo stesso argomento al file
 `SaveYourStorage.exe` nella cartella di installazione. Dal sorgente puoi
 eseguire `python server.py --install-context-menu`. La voce **Comprimi con
 SaveYourStorage** viene aggiunta
